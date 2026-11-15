@@ -27,7 +27,6 @@ alias tfp="terraform plan -lock=false"
 alias ls="ls -lah"
 alias lt="tree"
 
-
 # tree_aligned function - pretty tree output with aligned metadata
 # Works in both bash and zsh
 tree_aligned() {
