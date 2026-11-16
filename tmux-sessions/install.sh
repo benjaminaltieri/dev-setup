@@ -13,7 +13,7 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 PLIST_LABEL="com.benaltieri.tmux-snap"
 PLIST_DEST="$HOME/Library/LaunchAgents/$PLIST_LABEL.plist"
 ZSHRC="$HOME/.zshrc"
-SOURCE_LINE="[[ -f \"\$HOME/misc/dev-setup/tmux-sessions/shell/cld.zsh\" ]] && source \"\$HOME/misc/dev-setup/tmux-sessions/shell/cld.zsh\""
+SOURCE_LINE="[[ -f \"$HERE/shell/cld.zsh\" ]] && source \"$HERE/shell/cld.zsh\""
 
 say() { printf '  %s\n' "$*"; }
 

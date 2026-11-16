@@ -1,9 +1,9 @@
 # cld family - start or resume Claude Code sessions by name, or from a prompt file.
 #
 # Source from ~/.zshrc:
-#   source ~/misc/dev-setup/tmux-sessions/shell/cld.zsh
+#   source "$DEV_SETUP_DIR/tmux-sessions/shell/cld.zsh"   (the repo .zshrc already does this)
 #
-# Companions defined as plain aliases in ~/misc/dev-setup/shell_aliases.sh:
+# Companions defined as plain aliases in $DEV_SETUP_DIR/shell_aliases.sh:
 #   cld     claude                              cldcon  claude --continue
 #   cldres  claude --resume  (picker)           cldfork claude --fork-session --resume
 #
