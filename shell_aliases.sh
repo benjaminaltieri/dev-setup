@@ -2,31 +2,13 @@
 # Portable shell aliases - works in both bash and zsh
 # Source this file from your .bashrc or .zshrc
 
-# Kubernetes aliases
-alias ktl=kubectl
-alias ktx=kubectx
-
-# Google Cloud aliases
-alias gcd=gcloud
-alias gcfg="gcloud config set"
-alias gctx="gcloud config configurations activate"
-alias gauth="gcloud auth login"
-alias gadc="gcloud auth login --update-adc"
-
 # GitHub CLI aliases
 alias ghpr="gh pr create"
 alias ghprd="gh pr create --draft"
 
-# Terraform aliases
-alias tf="terraform"
-alias tfi="terraform init"
-alias tfws="terraform workspace select"
-alias tfp="terraform plan -lock=false"
-
 # General utilities
 alias ls="ls -lah"
 alias lt="tree"
-
 
 # tree_aligned function - pretty tree output with aligned metadata
 # Works in both bash and zsh
@@ -46,7 +28,6 @@ alias treel='tree_aligned'
 
 
 # Claude Code aliases
-alias claude="$HOME/.local/bin/claude"
 alias clod="claude --dangerously-skip-permissions"
 alias clodcon="claude --dangerously-skip-permissions --continue"
 alias clodres="claude --dangerously-skip-permissions --resume"

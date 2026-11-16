@@ -1,6 +1,4 @@
 # Git configuration for Benjamin Altieri
-# NOTE: On Apple Silicon (M4), update credential helper paths from
-#       /usr/local/bin/gh to /opt/homebrew/bin/gh
 [user]
     name = Benjamin Altieri
     email = benaltieri@gmail.com
@@ -75,7 +73,7 @@
     ff = only
 [credential "https://github.com"]
     helper =
-    helper = !/usr/local/bin/gh auth git-credential
+    helper = !gh auth git-credential
 [credential "https://gist.github.com"]
     helper =
-    helper = !/usr/local/bin/gh auth git-credential
+    helper = !gh auth git-credential

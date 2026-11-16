@@ -1,164 +1,258 @@
 #!/usr/bin/env bash
-# Dev setup script for MacBook Pro M4 (Apple Silicon)
-# Updated for zsh (macOS default) and UV (replaces pyenv)
+# dev-setup: macOS development environment.
+#
+#   Apple Silicon -> Homebrew  (Brewfile, plus work/Brewfile with --work)
+#   Intel         -> MacPorts  (macports.txt; Homebrew moved Intel macOS to Tier 3 in 2026)
+#
+# Language toolchains come from their own installers on both: uv (Python),
+# rustup + cargo-binstall (Rust). Claude Code uses its native installer.
+#
+# Usage: ./setup.sh [--work]
+#   --work   also install work packages and enable work/shell.zsh
+#
+# Idempotent: re-running updates/verifies; changed dotfiles are backed up first.
 
-set -e  # Exit on error
+set -euo pipefail
 
-SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ARCH="$(uname -m)"
+STAMP="$(date +%Y%m%d_%H%M%S)"
+WORK=0
 
-echo "=== M4 MacBook Pro Development Setup ==="
-echo "This script will set up your development environment."
-echo ""
+for arg in "$@"; do
+    case "$arg" in
+        --work) WORK=1 ;;
+        -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+        *) echo "unknown option: $arg" >&2; exit 2 ;;
+    esac
+done
 
-# Detect architecture
-ARCH=$(uname -m)
-if [[ "$ARCH" == "arm64" ]]; then
-    BREW_PREFIX="/opt/homebrew"
-    echo "Detected Apple Silicon (M4) - using $BREW_PREFIX"
-else
-    BREW_PREFIX="/usr/local"
-    echo "Detected Intel - using $BREW_PREFIX"
-fi
+say()  { printf '\n==> %s\n' "$*"; }
+note() { printf '    %s\n' "$*"; }
 
-# Homebrew setup
-if ! command -v brew >/dev/null 2>&1; then
-    echo "Installing Homebrew..."
-    xcode-select --install 2>/dev/null || true
-    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-    eval "$($BREW_PREFIX/bin/brew shellenv)"
-fi
-
-# Update brew and install base bundle
-echo "Installing Homebrew packages..."
-brew update
-brew bundle install --file="$SCRIPT_DIR/Brewfile"
-
-# iTerm2 Configuration
-echo "Configuring iTerm2..."
-ITERM2_PREF_DIR=$SCRIPT_DIR
-defaults write com.googlecode.iterm2.plist PrefsCustomFolder -string "$ITERM2_PREF_DIR"
-defaults write com.googlecode.iterm2.plist LoadPrefsFromCustomFolder -bool true
-
-# Start home folder modifications
-pushd ~ > /dev/null
-
-# Copy git configuration
-echo "Setting up git configuration..."
-cp "$SCRIPT_DIR/.gitconfig" .
-cp "$SCRIPT_DIR/.gitignore_global" .
-
-# Fix credential helper path for Apple Silicon
-if [[ "$ARCH" == "arm64" ]]; then
-    echo "Updating .gitconfig credential helper paths for Apple Silicon..."
-    sed -i '' 's|/usr/local/bin/gh|/opt/homebrew/bin/gh|g' ~/.gitconfig
-fi
-
-# Setup zsh (macOS default shell since Catalina)
-echo "Setting up zsh configuration..."
-ZSHRC=~/.zshrc
-
-# Backup existing .zshrc if present
-if [[ -f "$ZSHRC" ]]; then
-    cp "$ZSHRC" "$ZSHRC.backup.$(date +%Y%m%d_%H%M%S)"
-    echo "Backed up existing .zshrc"
-fi
-
-# Copy our zsh configuration
-cp "$SCRIPT_DIR/.zshrc" "$ZSHRC"
-chmod 700 "$ZSHRC"
-
-# Install Rust
-if ! command -v rustc >/dev/null 2>&1; then
-    echo "Installing Rust..."
-    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-fi
-
-# Install UV (Python version management - replaces pyenv)
-if ! command -v uv >/dev/null 2>&1; then
-    echo "Installing UV..."
-    curl -LsSf https://astral.sh/uv/install.sh | sh
-fi
-
-# Install NVM (Node Version Manager)
-if [[ ! -d "$HOME/.nvm" ]]; then
-    echo "Installing NVM..."
-    curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
-fi
-
-# Install Claude Code
-if ! command -v claude >/dev/null 2>&1 && [[ ! -f "$HOME/.claude/local/claude" ]]; then
-    echo "Installing Claude Code..."
-    npm install -g @anthropic-ai/claude-code
-    # Localize Claude Code to ~/.claude/local for faster startup
-    echo "Localizing Claude Code..."
-    claude migrate-installer
-fi
-
-# Go directory setup
-echo "Setting up Go environment..."
-mkdir -p ~/go
-
-# Setup dotvim
-echo "Setting up vim configuration..."
-DOTVIM=~/.vim
-if [[ -d $DOTVIM ]]; then
-    echo "Updating existing vim configuration..."
-    pushd $DOTVIM > /dev/null
-    git pull origin master || true
-    ./setup.sh
-    popd > /dev/null
-else
-    git clone https://github.com/benjaminaltieri/dotvim $DOTVIM
-    pushd $DOTVIM > /dev/null
-    ./setup.sh
-    popd > /dev/null
-fi
-
-# Setup Claude Code configuration
-echo "Setting up Claude Code configuration..."
-CLAUDE_DIR=~/.claude
-mkdir -p "$CLAUDE_DIR"
-
-if [[ -f "$SCRIPT_DIR/claude/CLAUDE.md" ]]; then
-    cp "$SCRIPT_DIR/claude/CLAUDE.md" "$CLAUDE_DIR/"
-    echo "Copied CLAUDE.md"
-fi
-
-if [[ -f "$SCRIPT_DIR/claude/settings.json" ]]; then
-    # Merge settings if file exists, otherwise just copy
-    if [[ -f "$CLAUDE_DIR/settings.json" ]]; then
-        echo "Claude settings.json already exists - not overwriting"
-        echo "Review $SCRIPT_DIR/claude/settings.json for any new settings to add"
-    else
-        cp "$SCRIPT_DIR/claude/settings.json" "$CLAUDE_DIR/"
-        echo "Copied settings.json"
+# Copy a dotfile into place, backing up an existing different copy.
+install_dotfile() {
+    local src="$1" dest="$2"
+    if [[ -f "$dest" ]] && cmp -s "$src" "$dest"; then
+        note "$dest up to date"
+        return
     fi
+    if [[ -e "$dest" ]]; then
+        cp -p "$dest" "$dest.backup.$STAMP"
+        note "backed up $dest -> $dest.backup.$STAMP"
+    fi
+    cp "$src" "$dest"
+    note "installed $dest"
+}
+
+mkdir -p "$HOME/.local/bin" "$HOME/.local/share" "$HOME/.config/dev-setup"
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+
+echo "=== dev-setup ($ARCH$([[ $WORK == 1 ]] && echo ', work profile')) ==="
+
+# ---------------------------------------------------------------------------
+say "Xcode Command Line Tools"
+if ! xcode-select -p >/dev/null 2>&1; then
+    xcode-select --install || true
+    echo "Finish the Command Line Tools install, then re-run ./setup.sh"
+    exit 1
+fi
+note "$(xcode-select -p)"
+
+# ---------------------------------------------------------------------------
+# Intel: verified official release binaries for tools MacPorts lacks prebuilt.
+install_gh_release() {
+    local tag ver dir tmp
+    tag="$(curl -fsSL https://api.github.com/repos/cli/cli/releases/latest | /usr/bin/jq -r .tag_name)"
+    ver="${tag#v}"
+    if [[ -x "$HOME/.local/share/gh/$ver/bin/gh" ]]; then
+        note "gh $ver already installed"
+    else
+        tmp="$(mktemp -d)"
+        curl -fsSL -o "$tmp/gh.zip" "https://github.com/cli/cli/releases/download/$tag/gh_${ver}_macOS_amd64.zip"
+        curl -fsSL -o "$tmp/sums.txt" "https://github.com/cli/cli/releases/download/$tag/gh_${ver}_checksums.txt"
+        (cd "$tmp" && grep "gh_${ver}_macOS_amd64.zip" sums.txt | sed "s#gh_${ver}_macOS_amd64.zip#gh.zip#" | shasum -a 256 -c -)
+        ditto -x -k "$tmp/gh.zip" "$tmp/x"
+        dir="$HOME/.local/share/gh/$ver"
+        mkdir -p "$(dirname "$dir")"
+        ditto "$tmp/x/gh_${ver}_macOS_amd64" "$dir"
+        rm -rf "$tmp"
+        note "gh $ver installed (sha256 verified)"
+    fi
+    ln -sfn "$HOME/.local/share/gh/$ver/bin/gh" "$HOME/.local/bin/gh"
+}
+
+install_op_release() {
+    local ver tmp
+    ver="$(curl -fsSL https://app-updates.agilebits.com/check/1/0/CLI2/en/2.0.0/N | /usr/bin/jq -r .version)"
+    if [[ -x "$HOME/.local/bin/op" ]] && [[ "$("$HOME/.local/bin/op" --version)" == "$ver" ]]; then
+        note "op $ver already installed"
+        return
+    fi
+    tmp="$(mktemp -d)"
+    curl -fsSL -o "$tmp/op.zip" "https://cache.agilebits.com/dist/1P/op2/pkg/v$ver/op_darwin_amd64_v$ver.zip"
+    ditto -x -k "$tmp/op.zip" "$tmp/x"
+    codesign --verify --strict "$tmp/x/op"
+    codesign -dv "$tmp/x/op" 2>&1 | grep -q 'TeamIdentifier=2BUA8C4S2C' || { echo "op: unexpected signer" >&2; exit 1; }
+    cp "$tmp/x/op" "$HOME/.local/bin/op"
+    rm -rf "$tmp"
+    note "op $ver installed (AgileBits signature verified)"
+}
+
+install_macports() {
+    local line name build_ok
+    while IFS= read -r line; do
+        build_ok=0
+        [[ "$line" == *build-ok* ]] && build_ok=1
+        line="${line%%#*}"
+        line="$(echo "$line" | xargs)"
+        [[ -z "$line" ]] && continue
+        name="${line%% *}"
+        if port -q installed "$name" 2>/dev/null | grep -q active; then
+            note "$name already installed"
+            continue
+        fi
+        if [[ $build_ok == 1 ]]; then
+            note "$line (may compile)"
+            # shellcheck disable=SC2086
+            sudo port -N install $line
+        else
+            # shellcheck disable=SC2086
+            sudo port -N -b install $line
+        fi
+    done < "$SCRIPT_DIR/macports.txt"
+}
+
+# ---------------------------------------------------------------------------
+say "Packages"
+if [[ "$ARCH" == "arm64" ]]; then
+    if ! command -v brew >/dev/null 2>&1; then
+        /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+        eval "$(/opt/homebrew/bin/brew shellenv)"
+    fi
+    brew update
+    brew bundle install --file="$SCRIPT_DIR/Brewfile"
+    if [[ $WORK == 1 ]]; then
+        if [[ -f "$SCRIPT_DIR/work/Brewfile" ]]; then
+            brew bundle install --file="$SCRIPT_DIR/work/Brewfile"
+        else
+            note "--work: no work/Brewfile in this checkout; skipped"
+        fi
+    fi
+else
+    if [[ ! -x /opt/local/bin/port ]]; then
+        echo "MacPorts is not installed. Install the .pkg for your macOS version from"
+        echo "https://www.macports.org/install.php (verify with: pkgutil --check-signature <pkg>),"
+        echo "then re-run ./setup.sh"
+        exit 1
+    fi
+    export PATH="/opt/local/bin:/opt/local/sbin:$PATH"
+    sudo port selfupdate
+    install_macports
+    # MacPorts names universal-ctags `uctags`; vim plugins call `ctags`.
+    ln -sfn /opt/local/bin/uctags "$HOME/.local/bin/ctags"
+    install_gh_release
+    install_op_release
+    [[ $WORK == 1 ]] && note "work/Brewfile is Apple Silicon only; skipped on Intel"
+    note "iTerm2: download from https://iterm2.com if missing (no MacPorts port)"
 fi
 
-# tmux session persistence + Claude Code session launchers
+# ---------------------------------------------------------------------------
+say "Shell (zsh) and dotfiles"
+install_dotfile "$SCRIPT_DIR/.zprofile" "$HOME/.zprofile"
+install_dotfile "$SCRIPT_DIR/.zshrc" "$HOME/.zshrc"
+install_dotfile "$SCRIPT_DIR/.gitconfig" "$HOME/.gitconfig"
+install_dotfile "$SCRIPT_DIR/.gitignore_global" "$HOME/.gitignore_global"
+if [[ "$(dscl . -read "/Users/$USER" UserShell | awk '{print $2}')" != "/bin/zsh" ]]; then
+    note "switching login shell to zsh (asks for your password)"
+    chsh -s /bin/zsh
+fi
+if [[ "$SCRIPT_DIR" != "$HOME/github/benjaminaltieri/dev-setup" ]]; then
+    note "repo is at $SCRIPT_DIR: add 'export DEV_SETUP_DIR=\"$SCRIPT_DIR\"' to ~/.zshenv"
+fi
+if [[ $WORK == 1 ]]; then
+    touch "$HOME/.config/dev-setup/work"
+    note "work profile enabled (work/shell.zsh)"
+fi
+
+# ---------------------------------------------------------------------------
+say "iTerm2 preferences"
+defaults write com.googlecode.iterm2 PrefsCustomFolder -string "$SCRIPT_DIR"
+defaults write com.googlecode.iterm2 LoadPrefsFromCustomFolder -bool true
+note "iTerm2 loads prefs from $SCRIPT_DIR on next launch"
+
+# ---------------------------------------------------------------------------
+say "Python (uv)"
+if ! command -v uv >/dev/null 2>&1; then
+    curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh
+else
+    uv self update || true
+fi
+uv python install 3.13 --default
+
+# ---------------------------------------------------------------------------
+say "Rust (rustup + cargo-binstall)"
+if ! command -v rustup >/dev/null 2>&1; then
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path
+else
+    rustup self update || true
+    rustup update stable
+fi
+rustup component add rust-docs clippy rustfmt rust-analyzer rust-src llvm-tools
+if ! command -v cargo-binstall >/dev/null 2>&1; then
+    curl -L --proto '=https' --tlsv1.2 -sSf \
+        https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
+fi
+grep -vE '^\s*(#|$)' "$SCRIPT_DIR/cargo-tools.txt" \
+    | xargs cargo binstall -y --disable-strategies compile
+
+# ---------------------------------------------------------------------------
+say "Claude Code (native installer)"
+if ! command -v claude >/dev/null 2>&1; then
+    curl -fsSL https://claude.ai/install.sh | bash
+else
+    note "claude $(claude --version 2>/dev/null | head -1) (self-updating)"
+fi
+
+# ---------------------------------------------------------------------------
+say "vim (dotvim)"
+if [[ -d "$HOME/.vim/.git" ]]; then
+    git -C "$HOME/.vim" pull --ff-only || note "dotvim: pull skipped (local changes?)"
+else
+    git clone https://github.com/benjaminaltieri/dotvim "$HOME/.vim"
+fi
+(cd "$HOME/.vim" && ./setup.sh)
+
+# ---------------------------------------------------------------------------
+say "Claude Code configuration"
+mkdir -p "$HOME/.claude"
+install_dotfile "$SCRIPT_DIR/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
+if [[ -f "$HOME/.claude/settings.json" ]] && [[ "$(/usr/bin/jq 'del(.theme) | length' "$HOME/.claude/settings.json")" != "0" ]]; then
+    note "~/.claude/settings.json has its own settings; merge from $SCRIPT_DIR/claude/settings.json by hand"
+else
+    install_dotfile "$SCRIPT_DIR/claude/settings.json" "$HOME/.claude/settings.json"
+fi
+
 if [[ -x "$SCRIPT_DIR/tmux-sessions/install.sh" ]]; then
-    echo "Installing tmux session tooling..."
+    say "tmux session tooling"
     "$SCRIPT_DIR/tmux-sessions/install.sh"
 fi
 
-# Claude Code mods: this repo is a plugin marketplace (.claude-plugin/marketplace.json).
-# A folder marketplace is read in place, so edits here take effect with /reload-plugins.
 if command -v claude >/dev/null 2>&1 && [[ -f "$SCRIPT_DIR/.claude-plugin/marketplace.json" ]]; then
-    echo "Installing Claude Code mods..."
-    claude plugin marketplace add "$SCRIPT_DIR" >/dev/null 2>&1 || echo "dev-setup marketplace already added"
-    claude plugin install session-color@dev-setup --scope user || echo "session-color: install by hand (see claude/mods/session-color/README.md)"
+    say "Claude Code mods (dev-setup marketplace)"
+    claude plugin marketplace add "$SCRIPT_DIR" >/dev/null 2>&1 || note "marketplace already added"
+    claude plugin install session-color@dev-setup --scope user || note "session-color: see claude/mods/session-color/README.md"
 fi
 
-# End home folder modifications
-popd > /dev/null
+# ---------------------------------------------------------------------------
+cat <<EOF
 
-echo ""
-echo "=== Setup Complete ==="
-echo ""
-echo "Post-setup steps:"
-echo "1. Restart your terminal or run: source ~/.zshrc"
-echo "2. Configure gcloud: gcloud auth login && gcloud auth application-default login"
-echo "3. Configure gh: gh auth login"
-echo "4. Install Python version with UV: uv python install 3.12"
-echo "5. Install Node version with NVM: nvm install --lts"
-echo ""
+=== Setup complete ===
+Next steps:
+  1. Open a new terminal (or: exec zsh -l)
+  2. gh auth login --git-protocol ssh --web
+  3. 1Password app > Settings > Developer > Integrate with 1Password CLI
+EOF
+if [[ $WORK == 1 ]]; then
+    echo "  4. gcloud auth login && gcloud auth application-default login"
+fi
