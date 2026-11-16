@@ -48,7 +48,7 @@ git checkout benaltieri/m4-migration
 - MacDown
 
 ### AI Tools
-- Claude Code (with localization for faster startup)
+- Claude Code (native installer, self-updating)
 
 ## Post-Setup Steps
 
@@ -148,13 +148,9 @@ source ~/.zshrc
 ```
 
 ### Claude Code not found
-The alias points to the localized version. If localization failed:
+The native installer puts `claude` in `~/.local/bin`, which `.zshrc` adds to PATH. If it is missing, reinstall:
 ```bash
-# Try running the global version
-npx @anthropic-ai/claude-code
-
-# Or re-localize
-claude /localize
+curl -fsSL https://claude.ai/install.sh | bash
 ```
 
 ### Git credential helper issues

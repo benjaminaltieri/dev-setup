@@ -4,13 +4,12 @@
 # Homebrew (Apple Silicon path)
 eval "$(/opt/homebrew/bin/brew shellenv)"
 
+# Where this repo is cloned. Override by exporting DEV_SETUP_DIR before this runs.
+: "${DEV_SETUP_DIR:=$HOME/github/benjaminaltieri/dev-setup}"
+export DEV_SETUP_DIR
+
 # Source shared aliases from dev-setup
-SCRIPT_DIR="${0:A:h}"
-if [[ -f "$SCRIPT_DIR/shell_aliases.sh" ]]; then
-    source "$SCRIPT_DIR/shell_aliases.sh"
-elif [[ -f ~/misc/dev-setup/shell_aliases.sh ]]; then
-    source ~/misc/dev-setup/shell_aliases.sh
-fi
+[[ -f "$DEV_SETUP_DIR/shell_aliases.sh" ]] && source "$DEV_SETUP_DIR/shell_aliases.sh"
 
 # Rust/Cargo
 [[ -f "$HOME/.cargo/env" ]] && source "$HOME/.cargo/env"
@@ -48,9 +47,6 @@ setopt HIST_IGNORE_DUPS          # Ignore duplicate commands
 setopt HIST_IGNORE_SPACE         # Ignore commands starting with space
 setopt INC_APPEND_HISTORY        # Add commands immediately
 
-# Claude Code alias
-alias claude="$HOME/.claude/local/claude"
-
 # Named, resumable Claude Code sessions (clds, cldp), with tab completion.
 # Sourced last so compinit has already run.
-[[ -f "$HOME/misc/dev-setup/tmux-sessions/shell/cld.zsh" ]] && source "$HOME/misc/dev-setup/tmux-sessions/shell/cld.zsh"
+[[ -f "$DEV_SETUP_DIR/tmux-sessions/shell/cld.zsh" ]] && source "$DEV_SETUP_DIR/tmux-sessions/shell/cld.zsh"

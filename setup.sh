@@ -85,13 +85,10 @@ if [[ ! -d "$HOME/.nvm" ]]; then
     curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
 fi
 
-# Install Claude Code
-if ! command -v claude >/dev/null 2>&1 && [[ ! -f "$HOME/.claude/local/claude" ]]; then
+# Install Claude Code (native installer, puts claude in ~/.local/bin and self-updates)
+if ! command -v claude >/dev/null 2>&1 && [[ ! -x "$HOME/.local/bin/claude" ]]; then
     echo "Installing Claude Code..."
-    npm install -g @anthropic-ai/claude-code
-    # Localize Claude Code to ~/.claude/local for faster startup
-    echo "Localizing Claude Code..."
-    claude migrate-installer
+    curl -fsSL https://claude.ai/install.sh | bash
 fi
 
 # Go directory setup

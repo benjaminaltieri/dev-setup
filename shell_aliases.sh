@@ -44,8 +44,7 @@ tree_aligned() {
 alias treel='tree_aligned'
 
 
-# Claude Code aliases
-alias claude="$HOME/.local/bin/claude"
+# Claude Code aliases (claude itself is on PATH via ~/.local/bin)
 alias clod="claude --dangerously-skip-permissions"
 alias clodcon="claude --dangerously-skip-permissions --continue"
 alias clodres="claude --dangerously-skip-permissions --resume"
