@@ -46,6 +46,9 @@ pushd ~ > /dev/null
 echo "Setting up git configuration..."
 cp "$SCRIPT_DIR/.gitconfig" .
 cp "$SCRIPT_DIR/.gitignore_global" .
+# The .gitconfig aliases `git wtr` / `git wtrf` call `git wtvenv`, so it must be on PATH.
+mkdir -p "$HOME/.local/bin"
+ln -sfn "$SCRIPT_DIR/bin/git-wtvenv" "$HOME/.local/bin/git-wtvenv"
 
 # Fix credential helper path for Apple Silicon
 if [[ "$ARCH" == "arm64" ]]; then
