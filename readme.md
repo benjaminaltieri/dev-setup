@@ -1,36 +1,53 @@
 # Ben's macOS Development Environment
 
-## Downloads
-These will be installed from downloads:
+Dotfiles, package lists and a setup script for terminal-first (agentic) development on macOS.
 
-Chrome: [https://www.google.com/chrome/browser/]()
+| Mac | Package manager | Package list |
+|---|---|---|
+| Apple Silicon | Homebrew | `Brewfile` (+ `work/Brewfile` with `--work`) |
+| Intel | MacPorts (Homebrew moved Intel macOS to Tier 3 in 2026) | `macports.txt` |
 
-iTerm2: [https://www.iterm2.com/index.html]() (optionally `brew cask install iterm2` after `brew` is setup)
+Both get the same language toolchains from their own installers: `uv` (Python), `rustup` + `cargo-binstall` (Rust, tools in `cargo-tools.txt`), and the native Claude Code installer.
 
-## Brew
-To install `brew`, run the following commands (assumes xcode not installed):
+## Quick start
 
 ```bash
-$ xcode-select --install
-$ /usr/bin/ruby -e "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/master/install)"
+xcode-select --install          # if the Command Line Tools are missing
+git clone https://github.com/benjaminaltieri/dev-setup ~/github/benjaminaltieri/dev-setup
+cd ~/github/benjaminaltieri/dev-setup
+./setup.sh                      # add --work on a work machine
 ```
 
-[Reference](https://brew.sh/)
+On Intel, install MacPorts first: download the `.pkg` for your macOS version from https://www.macports.org/install.php, check it with `pkgutil --check-signature <pkg>`, then run `setup.sh`.
 
-### Brew Installs:
+`setup.sh` is safe to re-run. It backs up any dotfile it replaces (`<file>.backup.<timestamp>`), switches the login shell to zsh, and points iTerm2 at the preferences in this repo.
 
-These can be installed with `brew install`:
+If you clone somewhere else, add `export DEV_SETUP_DIR=/path/to/dev-setup` to `~/.zshenv`.
 
-* `python` - brew's version of python with is usually more recent than the default python supplied by macOS. 
-* `byobu` - terminal mux front end for tmux/screen
-* `ctags` - source tagging
-* `lastpass-cli --with-pinentry --withdoc` - lastpass in the command line for use with github 2FA PAKs
-* `gdb --with-all-targets --with-python` - for debugging with support for ARM targets
+## What goes where
 
-These can be installed with `brew cask install`:
+| File | Installed to | Purpose |
+|---|---|---|
+| `.zprofile` | `~/.zprofile` | PATH: `~/.local/bin`, `~/.cargo/bin`, MacPorts or Homebrew |
+| `.zshrc` | `~/.zshrc` | completion, aliases, direnv, history, `cld*` session launchers; `~/.zshrc.local` for machine-only extras |
+| `shell_aliases.sh` | sourced | git/gh, tree and Claude Code aliases |
+| `work/shell.zsh` | sourced with `--work` | gcloud, k8s, terraform aliases; gcloud SDK; GOPATH |
+| `.gitconfig`, `.gitignore_global` | `~/` | git aliases (`git cob`, `git prom`, worktrees); gh credential helper |
+| `claude/` | `~/.claude/` | `CLAUDE.md`, `settings.json`, Claude Code mods (this repo is a plugin marketplace) |
+| `tmux-sessions/` | `~/.local/bin`, LaunchAgent | tmux layout snapshots and named Claude/Codex session launchers |
+| `bin/git-wtvenv` | | per-worktree Python env helper |
 
-* `iterm2` - modern terminal replacement for macOS `terminal`
-* `macdown` - markdown editor with realtime rendering
+## Keeping things updated
+
+| What | Command |
+|---|---|
+| MacPorts | `sudo port selfupdate && sudo port upgrade outdated` |
+| MacPorts install (refuse to compile) | `sudo port -b install <name>` |
+| Homebrew | `brew update && brew upgrade` |
+| Python | `uv self update`; `uv python install <ver>`; `uv tool install <pkg>` |
+| Rust | `rustup update`; tools: `cargo binstall -y --disable-strategies compile <crate>` |
+| gh, op (Intel) | re-run `./setup.sh` (downloads and verifies the latest official release) |
+| Claude Code | self-updating (`claude update`) |
 
 ## Byobu Configuration for macOS and iTerm2
 Following the steps referenced [here](https://stackoverflow.com/a/26470118) we can get the proper shortcut forwarding that byobu expects.
@@ -83,45 +100,3 @@ $ cd ~/.vim
 $ ./setup.sh
 ```
 
-## Python
-Python is installed by homebrew (or by default macOS if you chose not to install it) but we need some other tools to make our python world a bit easier:
-
-### Virtualenv and virtualenvwrapper
-To manage per repository python package dependencies we use `virtualenv`, which is pip installable:
-
-```bash
-$ pip install virtualenv virtualenvwrapper
-```
-
-Then in order to activate the wrapper, add these lines to your  `.bash_profile` or `.bashrc`:
-
-```bash
-# set where virtual environments will live
-export WORKON_HOME=$HOME/.virtualenvs
-# we have a special install, so set these as well
-export VIRTUALENVWRAPPER_PYTHON="$(command -v python)"
-export VIRTUALENVWRAPPER_VIRTUALENV="$(command -v virtualenv)"
-# ensure all new environments are isolated from the site-packages directory
-export VIRTUALENVWRAPPER_VIRTUALENV_ARGS='--no-site-packages'
-# use the same directory for virtualenvs as virtualenvwrapper
-export PIP_VIRTUALENV_BASE=$WORKON_HOME
-# makes pip detect an active virtualenv and install to it
-export PIP_RESPECT_VIRTUALENV=true
-if [[ -r /usr/local/bin/virtualenvwrapper.sh ]]; then
-    source /usr/local/bin/virtualenvwrapper.sh
-else
-    echo "WARNING: Can't find virtualenvwrapper.sh"
-fi
-```
-
-[Ref](http://mkelsey.com/2013/04/30/how-i-setup-virtualenv-and-virtualenvwrapper-on-my-mac/)
-
-### Git Aliases
-* `pn` - push the current branch with the -u option to set up tracking (stands for 'push new')
-* `au` - add previously tracked files to index (add -u)
-* `bdel` - delete branch locally and remotely (as long as they share the same name)
-
-### GDB Setup
-You must codesign the binary following the [instructions](https://sourceware.org/gdb/wiki/BuildingOnDarwin).
-
-Add this line: `echo "set startup-with-shell off" >> ~/.gdbinit`
