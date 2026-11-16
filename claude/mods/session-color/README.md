@@ -56,10 +56,10 @@ It's off unless the session is started with `CC_SESSION_COLOR=on` (the spawn lau
 `dev-setup/setup.sh` does this:
 
 ```bash
-claude plugin marketplace add ~/misc/dev-setup
+claude plugin marketplace add ~/github/benjaminaltieri/dev-setup
 claude plugin install session-color@dev-setup --scope user
 ```
 
-The marketplace is a local folder, so Claude Code reads the mod in place. After editing it, run `/reload-plugins`. For live reloading while developing: `claude --plugin-dir ~/misc/dev-setup/claude/mods/session-color`.
+The marketplace is a local folder, so Claude Code reads the mod in place. After editing it, run `/reload-plugins`. For live reloading while developing: `claude --plugin-dir ~/github/benjaminaltieri/dev-setup/claude/mods/session-color`.
 
-Run `claude plugin validate ~/misc/dev-setup/claude/mods/session-color` after Claude Code updates. The mod API is early access and can change between releases.
+Run `claude plugin validate ~/github/benjaminaltieri/dev-setup/claude/mods/session-color` after Claude Code updates. The mod API is early access and can change between releases.

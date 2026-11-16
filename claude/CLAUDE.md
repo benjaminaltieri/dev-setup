@@ -60,8 +60,8 @@ git branch -D benaltieri/issue-name  # Force delete branch
 
 ## Claude Code Session Launchers (`cld*`)
 
-Defined in `~/misc/dev-setup/shell_aliases.sh` (aliases) and
-`~/misc/dev-setup/tmux-sessions/shell/cld.zsh` (functions). None pass a
+Defined in `$DEV_SETUP_DIR/shell_aliases.sh` (aliases) and
+`$DEV_SETUP_DIR/tmux-sessions/shell/cld.zsh` (functions). None pass a
 permission flag, so `permissions.defaultMode` in `~/.claude/settings.json`
 decides.
 
