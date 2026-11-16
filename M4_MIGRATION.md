@@ -10,8 +10,8 @@ Before running setup, ensure you have:
 
 ```bash
 # Clone this repo
-git clone https://github.com/benjaminaltieri/dev-setup ~/misc/dev-setup
-cd ~/misc/dev-setup
+git clone https://github.com/benjaminaltieri/dev-setup ~/github/benjaminaltieri/dev-setup
+cd ~/github/benjaminaltieri/dev-setup
 
 # Checkout the M4 migration branch
 git checkout benaltieri/m4-migration
