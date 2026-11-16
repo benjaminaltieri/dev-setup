@@ -163,6 +163,9 @@ install_dotfile "$SCRIPT_DIR/.zprofile" "$HOME/.zprofile"
 install_dotfile "$SCRIPT_DIR/.zshrc" "$HOME/.zshrc"
 install_dotfile "$SCRIPT_DIR/.gitconfig" "$HOME/.gitconfig"
 install_dotfile "$SCRIPT_DIR/.gitignore_global" "$HOME/.gitignore_global"
+# The .gitconfig aliases `git wtr` / `git wtrf` call `git wtvenv`, so it must be on PATH.
+ln -sfn "$SCRIPT_DIR/bin/git-wtvenv" "$HOME/.local/bin/git-wtvenv"
+note "linked git-wtvenv into ~/.local/bin"
 if [[ "$(dscl . -read "/Users/$USER" UserShell | awk '{print $2}')" != "/bin/zsh" ]]; then
     note "switching login shell to zsh (asks for your password)"
     chsh -s /bin/zsh
