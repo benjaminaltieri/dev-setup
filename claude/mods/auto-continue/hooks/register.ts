@@ -5,6 +5,10 @@ import type { Register } from 'claude-code'
 const NETWORK_ERROR =
   /^API Error: (EPROTO|ECONNRESET|ETIMEDOUT|EPIPE|socket hang up|Connection lost mid-response|The response stopped arriving|No response from API|Unable to connect to API|Connection error)/i
 
+// Errors that match the above but will not clear by retrying (a bad or expired
+// certificate, a TLS-inspecting proxy the client does not trust).
+const PERMANENT = /certificate|CERT_|self[- ]signed|unable to verify/i
+
 // Wait before each automatic continue in one streak; its length is the cap.
 const BACKOFF_MS = [5_000, 30_000, 90_000]
 
@@ -15,6 +19,7 @@ export const register: Register = on => {
   // Module state: a reload starts these over, which is fine for a retry streak.
   let isEnabled = true
   let streak = 0
+  // The last network error acted on, for /auto-continue's status line only.
   let lastError: string | undefined
   let pending: { cancel: () => void } | undefined
 
@@ -43,18 +48,6 @@ export const register: Register = on => {
     }
   })
 
-  // Note the error text as the engine records it on the main conversation.
-  on('session.append', async ($, e, next) => {
-    if (e.agentId === undefined && e.message.type === 'assistant') {
-      const text = e.message.content
-        .map(block => (block.type === 'text' ? block.text : ''))
-        .join('')
-        .trim()
-      if (NETWORK_ERROR.test(text)) lastError = text.slice(0, 80)
-    }
-    return next(e)
-  })
-
   // Anything the person sends cancels a pending automatic continue.
   on('prompt.submit', async ($, e, next) => {
     if (e.origin.kind !== 'plugin' && pending !== undefined) {
@@ -70,15 +63,21 @@ export const register: Register = on => {
     if (e.agentId !== undefined) return done
 
     if (e.reason !== 'error') {
-      // A finished (or interrupted) turn ends the streak.
+      // A finished turn ends the streak.
       if (e.reason === 'answer') streak = 0
-      lastError = undefined
       return done
     }
+    if (!isEnabled) return done
 
-    const error = lastError
-    lastError = undefined
-    if (!isEnabled || error === undefined) return done
+    // The engine records a turn-ending API error as the conversation's last
+    // assistant row; the turn's own answer is empty. (Read here rather than from
+    // session.append, which another plugin can handle before this one sees it.)
+    const rows = await $.session.messages()
+    const last = [...rows].reverse().find(row => row.role === 'assistant')
+    const text = last?.text.trim() ?? ''
+    if (!NETWORK_ERROR.test(text) || PERMANENT.test(text)) return done
+    const error = text.slice(0, 80)
+    lastError = error
 
     if (streak >= BACKOFF_MS.length) {
       $.ui.toast(`auto-continue: gave up after ${streak} tries (${error})`, { timeoutMs: 10_000 })

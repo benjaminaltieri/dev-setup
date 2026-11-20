@@ -14,7 +14,9 @@ Only turn-ending API errors that come from the network path:
 - "No response from API"
 - "Unable to connect to API", "Connection error"
 
-Login, usage-limit, prompt-too-long, refusal and every other error are left alone. Only the main conversation is watched, not subagents.
+Certificate errors (an expired or untrusted certificate, a TLS-inspecting proxy) are excluded even when they match, since retrying will not clear them. Login, usage-limit, prompt-too-long, refusal and every other error are left alone. Only the main conversation is watched, not subagents.
+
+When a turn ends with `reason: 'error'`, the mod reads the conversation's last assistant row with `$.session.messages()`, which is where the engine records the API error text (the turn's own `answer` is empty). It does not hook `session.append`: a built-in plugin (`cc-plugin-sec-default`) handles that event first in normal sessions and can pass it on past later plugins (Claude Code reports this as "its session.append hook was skipped"), so a hook there may miss the error.
 
 ## Behaviour
 
@@ -46,6 +48,6 @@ The on/off setting lasts until the mod reloads or the session restarts.
 
 ## Tests
 
-`claude plugin test claude/mods/auto-continue` runs `tests/auto-continue.test.ts`: a network error sends the continue after the backoff, other errors are ignored, and a streak stops at three tries.
+`claude plugin test claude/mods/auto-continue` runs `tests/auto-continue.test.ts`: a network error sends the continue after the backoff, other errors and certificate errors are ignored, and a streak stops at three tries.
 
-It was also checked end to end on Claude Code 2.1.319 against a local fake Vertex endpoint that breaks the TLS stream mid-response (the repro from anthropics/claude-code#106197): the turn ended with the EPROTO error, the mod showed its 5 s countdown, sent the continue, and the next request completed.
+It was also checked end to end (0.1.1, installed from this marketplace, Claude Code 2.1.319) against a local fake Vertex endpoint that breaks the TLS stream mid-response (the repro from anthropics/claude-code#106197): the turn ended with the EPROTO error, the mod sent the continue after its 5 s backoff, and the next request completed. An expired certificate on the same endpoint produced its API error and no countdown.
