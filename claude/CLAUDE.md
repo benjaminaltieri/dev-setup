@@ -54,9 +54,32 @@ cd .trees/issue-name
 #### Cleaning Up
 ```bash
 # After merging or abandoning work
-git wtrf issue-name              # Force remove worktree (when wtr fails)
+git wtr issue-name               # Remove worktree (also clears its poetry envs)
+git wtrf issue-name              # Force remove (when wtr fails)
 git branch -D benaltieri/issue-name  # Force delete branch
 ```
+
+**Always tear down through `git wtr` / `git wtrf`, never a bare
+`git worktree remove` or `rm -rf .trees/<name>`.** poetry keys each virtualenv
+to a hash of the absolute project path, so every worktree builds its own env
+(easily hundreds of MB) under `~/Library/Caches/pypoetry/virtualenvs`.
+`git worktree remove` deletes the tree but never the env, and the orphan is
+then unreachable: nothing left on disk maps back to it, so dead envs pile up
+into tens of GB.
+
+Both aliases call `git wtvenv` first, which walks every `pyproject.toml`
+in the worktree and removes the matching cache entries. It walks the whole
+tree rather than just the root because monorepos key envs to subpackage paths:
+a monorepo's envs belong to `.trees/<branch>/packages/<package>`, not the
+worktree root, so a root-only cleanup misses all of them.
+
+```bash
+git wtvenv .trees/issue-name -n   # dry run, show what would be freed
+```
+
+Source lives in `$DEV_SETUP_DIR/bin/git-wtvenv`, symlinked into
+`~/.local/bin` by `setup.sh`. It must run before the worktree is removed, while
+the `pyproject.toml` files are still readable.
 
 ## Claude Code Session Launchers (`cld*`)
 
@@ -135,6 +158,7 @@ cld-spawn [options] <prompt-file>
   -T, --target <pane>  split THAT pane rather than your own, so a second spawn
                        stacks under the first (use the pane id it printed)
   -S, --switch         jump to it now      (default: leave Ben where he is)
+      --no-color       leave the session-color mod off (automated review sessions)
       --pane-id        print only the new pane's id, for chaining
       --dry-run        print the plan, change nothing
 ```
@@ -147,6 +171,18 @@ for something else (a long mechanical pass on `-m sonnet`, `-e low` for a trivia
 edit). Passing `-m ''` or `-e ''` omits the flag entirely and takes whatever
 Claude Code would have chosen, which is rarely what you want.
 
+**Spawned worker sessions run the session-color mod (`session-color@dev-setup`).**
+`cld-spawn` launches the pane with `CC_SESSION_COLOR=on` set on the pane itself
+(`tmux -e`, since a new pane inherits the tmux server's environment, not yours):
+the session starts yellow and the mod moves its prompt color with the work stage
+from then on, so never run `/color` in a spawned session by hand. **Pass
+`--no-color` when spawning an automated review session**; reviewers, like
+coordinator sessions Ben starts by hand, keep the default color. `--dry-run`
+shows which way it will go (`color: on (CC_SESSION_COLOR=on)` or `color: off
+(--no-color)`). The mod ignores headless runs, so `cldp`'s title probe is
+unaffected. `cdx-spawn` sets nothing: Codex sessions do not load Claude mods.
+Mod source and stages: `$DEV_SETUP_DIR/claude/mods/session-color/README.md`.
+
 Example, from an agent's Bash tool:
 
 ```bash
@@ -156,11 +192,16 @@ cld-spawn -d ~/code/my-service docs/plans/03-retry-policy.md   # opus/high by de
 #   prompt: @docs/plans/03-retry-policy.md
 #   model:  opus
 #   effort: high
+#   color:  on (CC_SESSION_COLOR=on)
 #   jump:   tmux select-window -t %61
 ```
 
 **Spawning several.** Each run splits *your own* pane, so N spawns end up beside
-you rather than grouped. To build a tidy column instead, give the group its own
+you rather than grouped. **Order matters when mixing directions: make the
+side-by-side split (`-H`) FIRST, then stack (`-V -T`) within each column.**
+Stacking first shrinks your pane's height, so a later `-H` produces a "right"
+pane that only spans your remaining sliver instead of a full-height column.
+To build a tidy column instead, give the group its own
 window and chain each spawn onto the previous pane with `-T`, carrying the id in
 one variable. `--pane-id` makes each run print only the pane id:
 
@@ -209,6 +250,42 @@ Use `-S` only if he asked to be taken there, since it moves his focus.
   `cd ... && cldp ...` for Ben to run himself.
 - The pane is labelled for `tmux-snap`, so a spawned session survives a reboot
   like any other.
+
+### Spawning a Codex CLI session instead: `cdx-spawn`
+
+`cdx-spawn` is the Codex counterpart, with the same placement flags (`-d -t -P
+-H -V -w -T -S --pane-id --dry-run`) and the same title derivation, so the
+spawning rules above (ordering, `-T` chaining, the ordinal-collision trap) apply
+unchanged. Source: `$DEV_SETUP_DIR/tmux-sessions/bin/cdx-spawn`.
+
+```bash
+cdx-spawn -d ~/code/my-service -P my-project next-sessions/120-ABC-123-review.md
+# started codex 'my-project-ABC-123-review' in a stacked split of window 3 (...)
+#   name:   my-project-ABC-123-review (thread 01a1...; reopen with: codex resume ...)
+```
+
+- **Defaults `gpt-6.1-sol` / `high`.** Effort levels: `low medium high xhigh max
+  ultra`. A model the installed Codex CLI does not offer fails every turn with
+  `model_not_found`; if you see that, the fix is updating the CLI, not picking
+  an older model.
+- **The name is set over `codex app-server`** (`bin/cdx-name-thread`), never by
+  typing into the Codex TUI; expect 10 to 15 s. The kickoff ends "Your session
+  name is <title>.", and the name works with `codex resume` and
+  `codex queue --thread`. Never type into a Codex pane with `tmux send-keys`: a
+  dialog with a preselected option can be under the cursor.
+- **`name: PENDING` (exit 0)** means Codex is asking whether to trust the
+  directory, which it does once per new directory, including each repo the
+  first time. Tell Ben to answer it in that pane; the name is applied
+  automatically afterwards. Never answer it for him.
+- **Exit 3** means no thread appeared in time (a login screen, a very slow
+  start). A background namer keeps trying for 30 minutes; tell Ben, and if the
+  tmux status line later says naming failed, he can type `/rename <title>`.
+- Anything after the prompt file goes to `codex` verbatim (e.g. `-s workspace-write`).
+- No resume-or-create: reopen with `codex resume <title>`. Codex panes are NOT
+  restored by `tmux-restore` (only their layout and directory are).
+- **A Codex session is not a Claude peer.** It does not appear in `ListAgents`
+  and `SendMessage` cannot reach it. Do not promise a Codex reviewer can message
+  a Claude session directly.
 
 ### When writing tmux commands yourself
 
