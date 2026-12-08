@@ -1,108 +1,127 @@
 #!/usr/bin/env bash
+# Linux dev environment setup, targeting Ubuntu 24.04 (Noble).
+# Idempotent: safe to re-run. Python is managed with uv only (no pip/virtualenv).
+set -euo pipefail
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+KEYRINGS=/etc/apt/keyrings
+ARCH="$(dpkg --print-architecture)"
+CODENAME="$(. /etc/os-release && echo "$VERSION_CODENAME")"
 
-# apt installs
+have() { command -v "$1" >/dev/null 2>&1; }
+add_repo() { # name, key url, dearmor(yes/no), deb line
+    local name=$1 key=$2 dearmor=$3 line=$4
+    [ -f "/etc/apt/sources.list.d/$name.list" ] && return 0
+    if [ "$dearmor" = yes ]; then
+        curl -fsSL "$key" | sudo gpg --dearmor --yes -o "$KEYRINGS/$name.gpg"
+    else
+        sudo curl -fsSL "$key" -o "$KEYRINGS/$name.gpg"
+    fi
+    echo "$line" | sudo tee "/etc/apt/sources.list.d/$name.list" >/dev/null
+}
+
+# --- apt base packages -------------------------------------------------------
 sudo apt-get update
 sudo apt-get install -y \
     build-essential \
     byobu \
     cmake \
-    exuberant-ctags \
+    curl \
+    gh \
     git \
-    gnome-tweak-tool \
-    python-pip \
-    python3-pip \
-    vim \
-    virtualenv \
+    gnome-tweaks \
+    pkg-config \
+    universal-ctags \
+    vim
 
-
-# snappy installs
-snap install hub --classic
-
-# install rustup
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-
-# start home folder modifications
-pushd ~
-cp $SCRIPT_DIR/.gitconfig .
-
-# let's create our bash dot files and route correctly
-PROFILE=~/.profile
-BASHRC=~/.bashrc
-if ! [ -f $PROFILE ]; then
-    touch $PROFILE
-    chmod 700 $PROFILE
-    echo "[ -r $BASHRC ] && . $BASHRC" >> $PROFILE
-fi
-if ! [ -f $BASHRC ]; then
-    touch $BASHRC
-    chmod 700 $BASHRC
+# --- third-party apt repos: Docker, Google Cloud, VS Code, Chrome ------------
+sudo install -m 0755 -d "$KEYRINGS"
+add_repo docker https://download.docker.com/linux/ubuntu/gpg no \
+    "deb [arch=$ARCH signed-by=$KEYRINGS/docker.gpg] https://download.docker.com/linux/ubuntu $CODENAME stable"
+add_repo google-cloud-sdk https://packages.cloud.google.com/apt/doc/apt-key.gpg yes \
+    "deb [signed-by=$KEYRINGS/google-cloud-sdk.gpg] https://packages.cloud.google.com/apt cloud-sdk main"
+add_repo vscode https://packages.microsoft.com/keys/microsoft.asc yes \
+    "deb [arch=$ARCH signed-by=$KEYRINGS/vscode.gpg] https://packages.microsoft.com/repos/code stable main"
+sudo apt-get update
+sudo apt-get install -y \
+    docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin \
+    google-cloud-cli google-cloud-cli-gke-gcloud-auth-plugin kubectl \
+    code
+sudo usermod -aG docker "$USER"   # takes effect at next login
+if ! have google-chrome; then      # the .deb adds Google's repo for updates
+    tmp=$(mktemp -d)
+    curl -fsSL -o "$tmp/chrome.deb" https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+    sudo apt-get install -y "$tmp/chrome.deb"
+    rm -rf "$tmp"
 fi
 
-# special for python pip bin installs
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> $BASHRC
-source $BASHRC
+# --- user-level toolchains ---------------------------------------------------
+have uv || [ -x ~/.local/bin/uv ] || curl -LsSf https://astral.sh/uv/install.sh | sh
+~/.local/bin/uv python install 3.14 3.14t 3.13 3.13t
 
-# installs via pip3
-pip3 --version
-pip3 install virtualenv virtualenvwrapper
+[ -x ~/.cargo/bin/rustup ] || \
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path
 
-# virtualenvwrapper requires some more setup
-# courtesy of http://mkelsey.com/2013/04/30/how-i-setup-virtualenv-and-virtualenvwrapper-on-my-mac/
-cat >> $BASHRC <<'codeblock'
-# set where virtual environments will live
-export WORKON_HOME=$HOME/.virtualenvs
-# we have a special install, so set these as well
-export VIRTUALENVWRAPPER_PYTHON="$(command -v python3)"
-export VIRTUALENVWRAPPER_VIRTUALENV="$(command -v virtualenv)"
-# ensure all new environments are isolated from the site-packages directory
-export VIRTUALENVWRAPPER_VIRTUALENV_ARGS='--no-site-packages'
-# use the same directory for virtualenvs as virtualenvwrapper
-export PIP_VIRTUALENV_BASE=$WORKON_HOME
-# makes pip detect an active virtualenv and install to it
-export PIP_RESPECT_VIRTUALENV=true
-if [[ -r ~/.local/bin/virtualenvwrapper.sh ]]; then
-    source ~/.local/bin/virtualenvwrapper.sh
+if [ ! -s ~/.nvm/nvm.sh ]; then
+    NVM_VERSION=$(curl -fsSL https://api.github.com/repos/nvm-sh/nvm/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
+    curl -fsSL "https://raw.githubusercontent.com/nvm-sh/nvm/$NVM_VERSION/install.sh" | PROFILE=/dev/null bash
+fi
+( export NVM_DIR=~/.nvm; . ~/.nvm/nvm.sh; nvm install --lts >/dev/null )
+
+if [ ! -x /usr/local/go/bin/go ]; then
+    GO_VERSION=$(curl -fsSL 'https://go.dev/VERSION?m=text' | head -1)
+    tmp=$(mktemp -d)
+    curl -fsSL -o "$tmp/go.tgz" "https://go.dev/dl/$GO_VERSION.linux-$ARCH.tar.gz"
+    sudo tar -C /usr/local -xzf "$tmp/go.tgz"
+    rm -rf "$tmp"
+fi
+
+# --- git ---------------------------------------------------------------------
+cp "$SCRIPT_DIR/.gitconfig" ~/.gitconfig
+if gh auth status >/dev/null 2>&1; then
+    gh config set git_protocol ssh
+    gh auth setup-git     # re-adds the credential helper lines to ~/.gitconfig
 else
-    echo "WARNING: Can't find virtualenvwrapper.sh"
+    echo "NOTE: run 'gh auth login', then re-run this script (or 'gh auth setup-git')."
 fi
-codeblock
 
-# save all bash history
-cat >> $BASHRC <<'codeblock'
+# --- ~/.bashrc: one managed block, replaced on every run ---------------------
+BASHRC=~/.bashrc
+BEGIN='# >>> dev-setup >>>'
+END='# <<< dev-setup <<<'
+touch "$BASHRC"
+sed -i "/^$BEGIN\$/,/^$END\$/d" "$BASHRC"
+cat >> "$BASHRC" <<EOF
+$BEGIN
+# Managed by $SCRIPT_DIR/setup.sh; edits here are overwritten.
+export PATH="\$HOME/.local/bin:\$PATH:/usr/local/go/bin:\$HOME/go/bin"
+[ -f "\$HOME/.cargo/env" ] && . "\$HOME/.cargo/env"
+export NVM_DIR="\$HOME/.nvm"
+[ -s "\$NVM_DIR/nvm.sh" ] && . "\$NVM_DIR/nvm.sh"
+[ -s "\$NVM_DIR/bash_completion" ] && . "\$NVM_DIR/bash_completion"
+
 # Eternal bash history.
-# ---------------------
-# Undocumented feature which sets the size to "unlimited".
 # http://stackoverflow.com/questions/9457233/unlimited-bash-history
 export HISTFILESIZE=-1
 export HISTSIZE=-1
 export HISTTIMEFORMAT="[%F %T] "
-# Change the file location because certain bash sessions truncate .bash_history file upon close.
-# http://superuser.com/questions/575479/bash-history-truncated-to-500-lines-on-each-login
+# Separate file: some sessions truncate ~/.bash_history on close.
 export HISTFILE=~/.bash_eternal_history
-# Force prompt to write history after every command.
-# http://superuser.com/questions/20900/bash-history-loss
-PROMPT_COMMAND="history -a; $PROMPT_COMMAND"
-codeblock
+# Write history after every command.
+PROMPT_COMMAND="history -a; \${PROMPT_COMMAND:-}"
 
-# portable shell aliases (kept in this repo)
-cat >> $BASHRC <<codeblock
 [ -r "$SCRIPT_DIR/shell_aliases.sh" ] && . "$SCRIPT_DIR/shell_aliases.sh"
-codeblock
+$END
+EOF
 
-# check bashrc forwarding
-source $PROFILE
-virtualenvwrapper
-
-# setup dotvim
-DOTVIM=~/.vim
-if [ -d $DOTVIM ]; then
-    rm -rf $DOTVIM
+# --- GNOME: Caps Lock acts as Escape -----------------------------------------
+if have gsettings; then
+    gsettings set org.gnome.desktop.input-sources xkb-options "['caps:escape']"
 fi
-git clone https://github.com/benjaminaltieri/dotvim $DOTVIM
-pushd $DOTVIM
-./setup.sh
-popd
 
-# end home folder modifications
-popd
+# --- vim: dotvim + Vundle plugins --------------------------------------------
+[ -d ~/.vim/.git ] || git clone git@github.com:benjaminaltieri/dotvim.git ~/.vim
+git -C ~/.vim submodule update --init
+[ -L ~/.vimrc ] || ln -s ~/.vim/vimrc ~/.vimrc
+vim -E -s -u ~/.vimrc +PluginInstall +qall </dev/null || true
+
+echo "dev-setup complete. Open a new shell (and log out/in for the docker group)."
