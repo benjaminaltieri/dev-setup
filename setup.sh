@@ -85,6 +85,11 @@ export HISTFILE=~/.bash_eternal_history
 PROMPT_COMMAND="history -a; $PROMPT_COMMAND"
 codeblock
 
+# portable shell aliases (kept in this repo)
+cat >> $BASHRC <<codeblock
+[ -r "$SCRIPT_DIR/shell_aliases.sh" ] && . "$SCRIPT_DIR/shell_aliases.sh"
+codeblock
+
 # check bashrc forwarding
 source $PROFILE
 virtualenvwrapper

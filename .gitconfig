@@ -25,6 +25,7 @@
     empty = "commit --allow-empty"
     f = "push --force-with-lease"
     fix = "commit --amend -v"
+    hub-clone = "!f(){ gh repo clone \"$1\" \"$HOME/github.com/$1\"; }; f"
     logs = "log --color --graph --pretty=format:'%Cred%h%Creset -%C(yellow)%d%Creset %s %Cgreen(%cr) %C(bold blue)<%an>%Creset' --abbrev-commit --"
     m = "merge --ff-only"
     mm = "merge --ff-only -"
@@ -49,3 +50,5 @@
     autocorrect = 1
 [fetch]
     prune = true
+[url "git@github.com:"]
+    insteadOf = https://github.com/
