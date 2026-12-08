@@ -133,7 +133,17 @@ cldp 01-plan.md --effort low                            # default model, low eff
 
 Valid levels: `low`, `medium`, `high`, `xhigh`, `max`.
 
-### Handing work to a new session: `cld-spawn`
+### Handing work to a new session
+
+**In Rex (`$REX_BLOCK` is set), use the `agent-spawn` skill**, not `cld-spawn` or
+`cdx-spawn`. Rex shows each agent's state, restores layouts and resumes Claude
+and Codex by itself, so spawning is plain `rex split` plus conventions: pinned
+model and effort, `CC_SESSION_COLOR=on` for workers, `codex-rex` for Codex,
+`agent-status` to watch workers, `agent-msg` to message Codex. Setup: `rex/` in
+this repo. Everything below in this section (`cld-spawn`, `cdx-spawn`, the tmux
+rules) applies **only in tmux**, during the transition.
+
+### In tmux: `cld-spawn`
 
 **When you (an agent) have written a prompt file and want a separate session to
 act on it, use `cld-spawn` rather than a subagent or a background job.** It opens
