@@ -26,7 +26,8 @@ It's off unless the session is started with `CC_SESSION_COLOR=on` (the spawn lau
 ```
 /session-color                  status: stage, color, flags, PRs, last move
 /session-color on | off         turn it on or off for this session
-/session-color ack              clear the pink harness flag
+/session-color refresh [note]   after unblocking: Haiku re-checks the flags (pink included) and the stage
+/session-color ack              clear the pink harness flag unconditionally
 /session-color debug on | off   show a short notice with the reason for each move
 /session-color feedback <text>  log feedback for tuning
 /color <c>                      your override; `default` pauses the mod
@@ -40,7 +41,13 @@ It's off unless the session is started with `CC_SESSION_COLOR=on` (the spawn lau
   - otherwise make one Haiku call (`$.model.complete`, about 1.5 s and about 1,000 tokens), offered only `stay` plus the moves allowed from the current stage.
 - **Haiku's instructions** are in `guide.md`, read on every call. Tune them there.
 - **PRs are tracked** from PR URLs in tool output (`gh pr create`, `gh api .../pulls`, GitHub MCP tools) and from branches the session pushes (`gh pr list --head`).
-- **While a PR is open,** `gh` checks it every 5 minutes, so merges done in the browser are caught. No timers run otherwise.
+- **While a PR is open,** `gh` checks it every 5 minutes, so merges done in the browser are caught. No timers run otherwise. Only a `gh` authentication failure sets pink; timeouts and network errors are logged (`gh-soft-error`) and retried.
+- **Concurrency:** all state changes go through one short in-process lock, outside of which the slow work (`gh`, Haiku, `/color`) runs. A Haiku stage move is dropped as `stale` if the stage changed while Haiku was judging.
+- **Flags record their source:** auto-mode refusal, Claude login, failed tool call, the mod's `gh` check, Haiku, or you. On `refresh`, code re-checks `gh` events itself; Haiku judges only flags that appeared in the conversation. The refresh notice reports pink, red and the stage separately.
+
+## In Rex
+
+When the session runs in a Rex terminal (`REX_BLOCK` is set), every color change is mirrored as a marker at the end of the pane label (Rex already shows its own agent icon before the label): 🟡 yellow, 🟢 green, 💎 cyan, 🟣 purple, 🟠 orange, 🔵 blue, 🔴 red, 🔥 pink. There is no cyan or pink circle: cyan uses the gem stone, the closest color, and pink names its state instead (harness problem). The stage then shows on the tab, in the `cmd+p` tree and in `agent-status`, not only in the prompt bar. The rest of the label (such as the title `cldp` sets) is kept. `/color default` and `/session-color off` remove the marker. Outside Rex nothing changes.
 
 ## Data
 
