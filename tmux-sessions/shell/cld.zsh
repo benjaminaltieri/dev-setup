@@ -71,6 +71,16 @@ _cld_apply_prefix() {
 
 # --- shared launcher ---------------------------------------------------------
 # _cld_launch <title> <model|""> <prompt|""> <force_new> [claude args...]
+# In Rex, label the pane with the session title: it shows on the tab, in the
+# cmd+p tree and in agent-status, and survives a Rex restart. (The Rex
+# counterpart of the @cc_name stamp below; Rex resumes Claude by itself.)
+_cld_rex_label() {
+  [[ -n "$REX_BLOCK" ]] && (( $+commands[rex] )) && (( $+commands[jq] )) || return 0
+  rex api call -s "$REX_BLOCK" session.set_block_label \
+    "$(jq -nc --arg b "$REX_BLOCK" --arg l "$1" '{block_id: $b, label: $l}')" >/dev/null 2>&1
+  return 0
+}
+
 _cld_launch() {
   emulate -L zsh
   local title="$1" model="$2" kickoff="$3" force_new="$4"
@@ -91,6 +101,7 @@ _cld_launch() {
       tmux set-option -p -t "$TMUX_PANE" @cc_name "$title" 2>/dev/null
       tmux set-option -p -t "$TMUX_PANE" @cc_sid  "$sid"   2>/dev/null
     fi
+    _cld_rex_label "$title"
     if [[ -n "$kickoff" ]]; then
       print -ru2 -- "cld: starting '$title'${model:+ on $model} with $kickoff"
       command claude --session-id "$sid" -n "$title" "${margs[@]}" "$@" "$kickoff"
@@ -106,6 +117,7 @@ _cld_launch() {
   # deliberately NOT resent: reopening a session should not cost a turn.
   [[ -n "$TMUX" && -n "$TMUX_PANE" ]] && \
     tmux set-option -p -t "$TMUX_PANE" @cc_name "$title" 2>/dev/null
+  _cld_rex_label "$title"
   print -ru2 -- "cld: resuming '$title'${model:+ on $model}"
   command claude --resume "$title" "${margs[@]}" "$@"
 }

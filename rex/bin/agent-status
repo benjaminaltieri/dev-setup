@@ -1,0 +1,55 @@
+#!/bin/sh
+# agent-status: every agent pane on this Rex server, with its live state.
+#
+#   agent-status [-s SESSION] [--all] [--json]
+#
+# Lists panes whose program reports Program Status (Claude Code, Codex, ...):
+# session, tab, pane label, block id, app, state (idle, working, blocked,
+# done, error), and the message (such as the question a blocked agent asks).
+# --all also lists panes with no status (plain shells). -s limits it to one
+# session (a label or id). A coordinator uses it to see its workers at once;
+# `rex events --json` streams the same changes live.
+set -eu
+only="" all=0 json=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -s) only=$2; shift 2 ;;
+    --all) all=1; shift ;;
+    --json) json=1; shift ;;
+    -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "agent-status: unknown option $1" >&2; exit 64 ;;
+  esac
+done
+rex=$(command -v rex 2>/dev/null || true)
+[ -n "$rex" ] || rex="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+command -v jq >/dev/null 2>&1 || PATH="$PATH:/opt/homebrew/bin"
+
+rows=$(
+  "$rex" ls --json | jq -r '.sessions[] | [.session_id, .label] | @tsv' |
+  while IFS="$(printf '\t')" read -r sid slabel; do
+    if [ -n "$only" ] && [ "$only" != "$sid" ] && [ "$only" != "$slabel" ]; then continue; fi
+    view=$("$rex" api call -s "$sid" session.view '{}')
+    "$rex" block ls -s "$sid" --json | jq -r '.blocks[] | [.block_id, (.label // ""), (.window_id // "")] | @tsv' |
+    while IFS="$(printf '\t')" read -r bid blabel wid; do
+      st=$("$rex" block call -s "$sid" -b "$bid" program_status 2>/dev/null || echo '{"records":[]}')
+      tab=$(printf '%s' "$view" | jq -r --arg w "$wid" '.windows[]? | select(.window_id == $w) | .label // ""')
+      printf '%s' "$st" | jq -c --arg s "$slabel" --arg t "$tab" --arg l "$blabel" --arg b "$bid" --argjson all "$all" '
+        (.records // []) as $r
+        | ($r | map(select((.id // "") == "")) | first) as $root
+        | if $root == null and $all == 0 then empty else
+          { session: $s, tab: $t, pane: $l, block: $b,
+            app: ($root.effective_app // $root.app // ""),
+            state: ($root.state // "-"), kind: ($root.kind // ""),
+            msg: ($root.msg // "") } end'
+    done
+  done
+)
+if [ "$json" -eq 1 ]; then
+  printf '%s\n' "$rows" | jq -s '.'
+else
+  { printf 'SESSION\tTAB\tPANE\tAPP\tSTATE\tBLOCK\tMESSAGE\n'
+    printf '%s\n' "$rows" | jq -r 'select(. != null) | [.session, .tab, .pane, .app,
+      (.state + (if .kind != "" then "(" + .kind + ")" else "" end)),
+      .block, (.msg | .[0:60])] | @tsv'
+  } | column -t -s "$(printf '\t')"
+fi

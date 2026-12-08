@@ -58,3 +58,10 @@ alias cld="claude"
 alias cldcon="claude --continue"
 alias cldres="claude --resume"
 alias cldfork="claude --fork-session --resume"
+
+# Codex through codex-rex (dev-setup/rex/bin), so a Codex pane in Rex can
+# always be resumed after a Rex restart. Outside Rex it is plain codex.
+# `command codex` or `\codex` bypasses it.
+if command -v codex-rex >/dev/null 2>&1; then
+  alias codex="codex-rex"
+fi

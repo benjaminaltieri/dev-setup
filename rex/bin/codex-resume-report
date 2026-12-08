@@ -1,0 +1,112 @@
+#!/bin/sh
+# codex-resume-report: tell Rex how to resume the Codex session that runs
+# this hook (Program Resume Protocol, OSC 7577). Rex ships a trust rule for
+# `codex resume <uuid>` but Codex never reports, so without this a Codex pane
+# comes back from a Rex restart as a plain shell.
+#
+# Codex SessionStart hook. Reads the hook JSON on stdin for session_id and cwd.
+# Usage for testing: codex-resume-report --pid <codex pid> --sid <uuid> --cwd <dir>
+# Never prints the token. Silent no-op outside Rex.
+set -u
+log=${CODEX_RESUME_REPORT_LOG:-$HOME/.cache/codex-resume-report.log}
+note() { mkdir -p "$(dirname "$log")"; printf '%s %s\n' "$(date +%FT%T)" "$*" >> "$log"; }
+# Never fail Codex: a problem here is logged, and the hook always exits 0.
+trap 'rc=$?; [ "$rc" -eq 0 ] || note "unexpected error (exit $rc)"; exit 0' EXIT
+note "invoked ppid=$PPID"
+pid="" sid="" cwd="" argv0=codex
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --pid) pid=$2; shift 2 ;;
+    --sid) sid=$2; shift 2 ;;
+    --cwd) cwd=$2; shift 2 ;;
+    --argv0) argv0=$2; shift 2 ;;
+    *) shift ;;
+  esac
+done
+if [ -z "$sid" ] && [ ! -t 0 ]; then
+  json=$(cat)
+  sid=$(printf '%s' "$json" | /usr/bin/sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+  [ -z "$cwd" ] && cwd=$(printf '%s' "$json" | /usr/bin/sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+fi
+[ -n "$sid" ] || { note "no session_id in hook input"; exit 0; }
+# The report must come from the Codex TUI's own pid, in the pane's terminal.
+# Codex runs hooks either in the TUI or in a shared `codex app-server` daemon
+# with no terminal, so walking up from this hook is not enough: when the
+# ancestor found has no tty, look for the TUI instead.
+claims=${CODEX_RESUME_REPORT_CLAIMS:-$HOME/.cache/codex-resume-report.claims}
+tty_of() { ps -o tty= -p "$1" 2>/dev/null | tr -d ' '; }
+token_of() { ps eww -p "$1" 2>/dev/null | tr ' ' '\n' | sed -n 's/^OSC7577_TOKEN=//p'; }
+# Seconds since a process started. macOS ps has no `etimes`, only `etime`
+# as [[dd-]hh:]mm:ss.
+age_of() {
+  ps -o etime= -p "$1" 2>/dev/null | awk '{
+    n = split($1, a, /[-:]/); s = 0
+    if (n == 4) s = a[1]*86400 + a[2]*3600 + a[3]*60 + a[4]
+    else if (n == 3) s = a[1]*3600 + a[2]*60 + a[3]
+    else if (n == 2) s = a[1]*60 + a[2]
+    print s + 0 }'
+}
+uuid_re='[0-9a-fA-F]\{8\}-[0-9a-fA-F]\{4\}-[0-9a-fA-F]\{4\}-[0-9a-fA-F]\{4\}-[0-9a-fA-F]\{12\}'
+thread_in() { printf '%s' "$1" | grep -o "resume $uuid_re" | head -1 | cut -d' ' -f2; }
+env_of() { ps eww -p "$1" 2>/dev/null | tr ' ' '\n' | sed -n "s/^$2=//p" | head -1; }
+rexbin="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+# When the pane's Rex status last changed (ISO time, sorts as text), or "0".
+status_at() {
+  blk=$(env_of "$1" REX_BLOCK)
+  [ -n "$blk" ] && [ -x "$rexbin" ] || { echo 0; return; }
+  t=$("$rexbin" block call -b "$blk" program_status 2>/dev/null | grep -o '"updated_at":"[^"]*"' | head -1 | cut -d'"' -f4)
+  echo "${t:-0}"
+}
+cwd_of() { lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p'; }
+if [ -z "$pid" ]; then
+  p=$$
+  while [ "${p:-1}" -gt 1 ]; do
+    comm=$(ps -o comm= -p "$p" 2>/dev/null)
+    case "$comm" in *codex) pid=$p; break ;; esac
+    p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
+  done
+  case "$(tty_of "${pid:-0}")" in ''|'??') pid="" ;; esac
+fi
+if [ -z "$pid" ]; then
+  # TUI candidates: codex processes on a terminal, in this directory.
+  #  * a TUI whose command (or its codex-rex wrapper's) names a thread is
+  #    that thread's: an exact match if it is ours, never a candidate if not;
+  #  * otherwise prefer the pane whose Rex status changed most recently: the
+  #    hook runs on the first prompt, so ours has just started working;
+  #  * the newest process breaks a tie.
+  exact="" best="" best_key=""
+  for c in $(pgrep -x codex 2>/dev/null); do
+    case "$(tty_of "$c")" in ''|'??') continue ;; esac
+    named=$(thread_in "$(ps -o args= -p "$c" 2>/dev/null)")
+    [ -n "$named" ] || named=$(thread_in "$(ps -o args= -p "$(ps -o ppid= -p "$c" | tr -d ' ')" 2>/dev/null)")
+    if [ -n "$named" ]; then
+      [ "$named" = "$sid" ] && { exact=$c; break; }
+      continue
+    fi
+    [ -z "$cwd" ] || [ "$(cwd_of "$c")" = "$cwd" ] || continue
+    # Skip TUIs already claimed by another session id.
+    if [ -f "$claims" ] && grep -q " $c\$" "$claims" && ! grep -q "^$sid $c\$" "$claims"; then continue; fi
+    key="$(status_at "$c") $(printf '%012d' $(( $(date +%s) - $(age_of "$c") )))"
+    if [ -z "$best" ] || [ "$key" \> "$best_key" ]; then best=$c best_key=$key; fi
+  done
+  pid=${exact:-$best}
+fi
+[ -n "$pid" ] || { note "sid=$sid: codex TUI not found"; exit 0; }
+mkdir -p "$(dirname "$claims")"
+{ grep -v "^$sid " "$claims" 2>/dev/null; echo "$sid $pid"; } > "$claims.tmp" && mv "$claims.tmp" "$claims"
+# Started through codex-rex? Then the wrapper reports (it owns the token and
+# names itself in the record, so restarts re-register at launch).
+parent_args=$(ps -o args= -p "$(ps -o ppid= -p "$pid" | tr -d ' ')" 2>/dev/null)
+case "$parent_args" in *codex-rex*) note "sid=$sid pid=$pid: claimed for codex-rex wrapper"; exit 0 ;; esac
+token=$(token_of "$pid")
+[ -n "$token" ] || { note "sid=$sid pid=$pid: no OSC7577_TOKEN (not in Rex?)"; exit 0; }
+tty=$(tty_of "$pid")
+case "$tty" in ''|'??') note "sid=$sid pid=$pid: no tty"; exit 0 ;; esac
+b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
+argv="$(b64 "$argv0"),$(b64 resume),$(b64 "$sid")"
+body="pid=$pid:time=$(date +%s):argv=$argv"
+[ -n "$cwd" ] && body="$body:cwd=$(b64 "$cwd")"
+mac=$(printf '%s:%s' "$body" "$token" | shasum -a 256 | cut -c1-64)
+printf '\033]7577;%s:mac=%s\033\\' "$body" "$mac" > "/dev/$tty"
+note "reported sid=$sid pid=$pid tty=$tty"
+exit 0
