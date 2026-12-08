@@ -1,0 +1,79 @@
+#!/bin/sh
+# agent-msg: type a message into another agent's Rex pane, safely.
+#
+#   agent-msg [--wait] [--timeout SECS] [--tail N] BLOCK MESSAGE...
+#
+# Works for any agent that reports Program Status (OSC 7501), such as Claude
+# Code and Codex. For Claude-to-Claude, prefer SendMessage; this is for
+# everything else (Codex, or a Claude that isn't a peer).
+#
+#  1. Waits until the pane reports `idle` or `done`: never types while the
+#     agent is working or a dialog is open (`blocked`), so keystrokes can't
+#     land on a permission prompt or a menu.
+#  2. Types the message as one line (newlines become spaces), pauses, presses
+#     Enter, and presses it again if the agent hasn't started working: Codex
+#     swallows an Enter that arrives right after fast typed input.
+#  3. With --wait, waits for the turn to finish and prints the last lines of
+#     the pane (default 40) so the caller can read the reply.
+#
+# Exit: 0 sent (and finished, with --wait); 2 timed out waiting to send;
+#       3 the agent never started working; 4 timed out waiting for the reply.
+set -eu
+wait_reply=0 timeout=600 tail_n=40
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --wait) wait_reply=1; shift ;;
+    --timeout) timeout=$2; shift 2 ;;
+    --tail) tail_n=$2; shift 2 ;;
+    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) break ;;
+  esac
+done
+[ $# -ge 2 ] || { echo "usage: agent-msg [--wait] [--timeout SECS] [--tail N] BLOCK MESSAGE..." >&2; exit 64; }
+block=$1; shift
+msg=$(printf '%s' "$*" | tr '\n' ' ')
+
+rex=$(command -v rex 2>/dev/null || true)
+[ -n "$rex" ] || rex="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+
+state() {
+  "$rex" block call -b "$block" program_status 2>/dev/null \
+    | grep -o '"state":"[a-z]*"' | head -1 | cut -d'"' -f4
+}
+
+# 1. Gate on idle or done.
+waited=0
+while :; do
+  st=$(state)
+  case "$st" in idle|done) break ;; esac
+  [ "$waited" -lt "$timeout" ] || { echo "agent-msg: $block still '${st:-unknown}' after ${timeout}s; not sent" >&2; exit 2; }
+  sleep 2; waited=$((waited + 2))
+done
+
+# 2. Type, pause, submit; retry Enter until it starts working.
+"$rex" send -b "$block" "$msg"
+sleep 1
+started=0
+for attempt in 1 2 3; do
+  "$rex" send-key -b "$block" enter
+  i=0
+  while [ $i -lt 5 ]; do
+    sleep 1; i=$((i + 1))
+    [ "$(state)" = working ] && { started=1; break; }
+  done
+  [ "$started" -eq 1 ] && break
+done
+[ "$started" -eq 1 ] || { echo "agent-msg: $block never started working; the message may be sitting unsent in its input" >&2; exit 3; }
+echo "agent-msg: sent to $block" >&2
+
+# 3. Optionally wait for the reply.
+[ "$wait_reply" -eq 1 ] || exit 0
+waited=0
+while :; do
+  st=$(state)
+  case "$st" in idle|done|blocked|error) break ;; esac
+  [ "$waited" -lt "$timeout" ] || { echo "agent-msg: no reply from $block within ${timeout}s" >&2; exit 4; }
+  sleep 2; waited=$((waited + 2))
+done
+echo "agent-msg: $block is now '$st'" >&2
+"$rex" capture -b "$block" --trim | grep -v '^[[:space:]]*$' | tail -n "$tail_n"

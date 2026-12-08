@@ -247,6 +247,13 @@ if command -v claude >/dev/null 2>&1 && [[ -f "$SCRIPT_DIR/.claude-plugin/market
     claude plugin install session-color@dev-setup --scope user || note "session-color: see claude/mods/session-color/README.md"
 fi
 
+# Rex agent harness: keys, Codex resume wrapper and hook, agent-spawn skill,
+# agent-msg / agent-status. Rex itself is installed by hand (see rex/install.sh).
+if [[ -x "$SCRIPT_DIR/rex/install.sh" ]]; then
+    say "Rex agent harness"
+    "$SCRIPT_DIR/rex/install.sh"
+fi
+
 # ---------------------------------------------------------------------------
 cat <<EOF
 

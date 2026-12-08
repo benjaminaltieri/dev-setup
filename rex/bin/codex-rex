@@ -1,0 +1,59 @@
+#!/bin/sh
+# codex-rex: start or resume Codex so that Rex can always bring it back.
+#
+#   codex-rex resume <thread-uuid> [codex flags]   resume; registered at once
+#   codex-rex [codex args]                         new session; registered as
+#                                                  soon as Codex has a thread
+#
+# Program Resume Protocol (OSC 7577), after Rex's resume-wrap example. The
+# wrapper stays alive as Codex's parent and reports "codex-rex resume <uuid>"
+# for its own pid, so Rex's restart runs this wrapper again, which registers
+# again before Codex even draws, so a resumed session never depends on a
+# prompt. Needs the init.lua trust rule `codex_rex`.
+#
+# Why a wrapper when Claude needs none: Claude runs Rex's SessionStart hook
+# as its own child, in the pane, at startup and on resume, so the hook can
+# report for Claude directly. Codex runs hooks in a shared background
+# `codex app-server` daemon with no terminal, and only on the first prompt.
+#
+# A new session has no thread id yet: Codex creates it on the first prompt,
+# when its SessionStart hook (codex-resume-report) writes "<uuid> <codex pid>"
+# to the claims file. A background watcher here picks that up and reports.
+#
+# Outside Rex (no OSC7577_TOKEN) this is a plain pass-through to codex.
+[ -n "${OSC7577_TOKEN:-}" ] || exec codex "$@"
+
+wrapper=$$
+token=$OSC7577_TOKEN
+unset OSC7577_TOKEN   # the wrapper reports for Codex; Codex never sees the token
+claims=${CODEX_RESUME_REPORT_CLAIMS:-$HOME/.cache/codex-resume-report.claims}
+
+report() {   # report <uuid>
+  b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
+  body="pid=$wrapper:time=$(date +%s):argv=$(b64 codex-rex),$(b64 resume),$(b64 "$1"):cwd=$(b64 "$PWD")"
+  # printf is a builtin here, so the token never shows in the process list.
+  mac=$(printf '%s:%s' "$body" "$token" | shasum -a 256 | cut -c1-64)
+  printf '\033]7577;%s:mac=%s\033\\' "$body" "$mac" > /dev/tty 2>/dev/null
+}
+
+is_uuid() { printf '%s' "$1" | grep -Eqi '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'; }
+if [ "${1:-}" = resume ] && is_uuid "${2:-}"; then
+  report "$2"
+else
+  # A new session, or `resume --last` / the resume picker: the thread id is
+  # only known once the hook claims it, so wait for that.
+  # Watch for the hook's claim on our Codex child, then report its thread.
+  (
+    i=0
+    while [ $i -lt 7200 ]; do          # up to 4 hours waiting for a first prompt
+      sleep 2; i=$((i + 1))
+      kill -0 "$wrapper" 2>/dev/null || exit 0
+      child=$(pgrep -P "$wrapper" -x codex | head -1)
+      [ -n "$child" ] || continue
+      sid=$(awk -v p="$child" '$2 == p { print $1 }' "$claims" 2>/dev/null | tail -1)
+      if [ -n "$sid" ]; then report "$sid"; exit 0; fi
+    done
+  ) &
+fi
+
+codex "$@"
