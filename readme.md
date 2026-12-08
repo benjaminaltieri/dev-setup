@@ -16,7 +16,7 @@ so the `docker` group membership takes effect.
 * `build-essential`, `cmake`, `pkg-config` - native build tools
 * `byobu` - terminal mux front end for tmux/screen
 * `universal-ctags` - source tagging (replaces `exuberant-ctags`)
-* `gh` - GitHub CLI (replaces the old `hub` snap)
+* `gh` - GitHub CLI from cli.github.com, pinned above Ubuntu's older package (replaces the old `hub` snap)
 * `git`, `vim`, `curl`
 * `gnome-tweaks` - GNOME settings UI
 

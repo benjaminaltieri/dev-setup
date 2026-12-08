@@ -19,6 +19,18 @@ add_repo() { # name, key url, dearmor(yes/no), deb line
     echo "$line" | sudo tee "/etc/apt/sources.list.d/$name.list" >/dev/null
 }
 
+# --- GitHub CLI repo (Ubuntu's gh is old; ESM's priority 510 beats it, so pin) ---
+sudo install -m 0755 -d "$KEYRINGS"
+if [ ! -f /etc/apt/sources.list.d/github-cli.list ]; then
+    sudo curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+        -o "$KEYRINGS/githubcli-archive-keyring.gpg"
+    sudo chmod go+r "$KEYRINGS/githubcli-archive-keyring.gpg"
+    echo "deb [arch=$ARCH signed-by=$KEYRINGS/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+        | sudo tee /etc/apt/sources.list.d/github-cli.list >/dev/null
+fi
+printf 'Package: gh\nPin: origin cli.github.com\nPin-Priority: 600\n' \
+    | sudo tee /etc/apt/preferences.d/github-cli >/dev/null
+
 # --- apt base packages -------------------------------------------------------
 sudo apt-get update
 sudo apt-get install -y \
