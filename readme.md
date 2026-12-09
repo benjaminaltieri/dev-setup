@@ -79,10 +79,12 @@ default), or it won't come up at boot without a login.
 The Playwright MCP runs `--headless --isolated` with `--storage-state ~/.browser-profiles/agent-state.json`,
 so every agent session gets its own fresh headless Chrome that is already logged in.
 To log in to a site (or after a login expires):
-1. XPS: `agent-browser-login` (headless Chrome, DevTools on localhost:9222, profile `~/.browser-profiles/agent`)
+1. XPS: `agent-browser-login open <url>` (starts headless Chrome in the background if needed, DevTools on
+   localhost:9222, profile `~/.browser-profiles/agent`; `status` lists tabs)
 2. Mac, in a **local** terminal: `ssh -N -L 9222:localhost:9222 ben@<host>.local`
-3. Mac Chrome: `chrome://inspect` -> Configure -> `localhost:9222`. Open sites from the XPS with
-   `agent-browser-login open <url>`, then **inspect** them (**inspect fallback** if the Mac's Chrome is older) and log in.
+3. Mac Chrome: `chrome://inspect` -> Configure -> `localhost:9222`, then **inspect** the tab (**inspect fallback**
+   if the Mac's Chrome is older) and log in. The page's own "Open" box can't open tabs: it sends GET
+   and Chrome now requires PUT, so open more sites with `agent-browser-login open <url>`.
 4. XPS: `agent-browser-export` **while the browser is still open** (session-only cookies die with it),
    then `agent-browser-login stop` (a clean close, so the profile stays logged in).
 5. Restart Claude sessions.

@@ -1,35 +1,65 @@
 #!/usr/bin/env bash
-# Start a headless Chrome on the agent profile with remote debugging on localhost:9222,
-# so you can log in to sites from the Mac (ssh -L 9222:localhost:9222 + chrome://inspect).
-# Ctrl+C (or `agent-browser-login stop`) closes it. Afterwards run agent-browser-export.
+# Headless Chrome on the agent profile with DevTools on localhost:9222, for logging in to
+# sites from the Mac (ssh -L 9222:localhost:9222 + chrome://inspect). Runs in the background.
+#   agent-browser-login [start]     start it (no-op if already running)
+#   agent-browser-login open URL    open a tab (starts the browser if needed); chrome://inspect's
+#                                   own "Open" box can't do this: it sends GET, Chrome needs PUT
+#   agent-browser-login status      running? which tabs?
+#   agent-browser-login stop        clean shutdown (cookies are written to disk)
+# After logging in: agent-browser-export (while running), then agent-browser-login stop.
 set -euo pipefail
 PROFILE="$HOME/.browser-profiles/agent"
+LOG="$HOME/.browser-profiles/login-browser.log"
 PORT="${PORT:-9222}"
-if [[ "${1:-}" == open ]]; then
-  # open a tab in the running login browser (chrome://inspect's "Open" box fails when the Mac's Chrome is older)
-  [[ -n "${2:-}" ]] || { echo "usage: agent-browser-login open URL"; exit 1; }
-  curl -fs -X PUT "http://127.0.0.1:$PORT/json/new?$2" >/dev/null && echo "opened $2 (use 'inspect fallback' on the Mac)" || echo "login browser not running?"
-  exit 0
-fi
-if [[ "${1:-}" == stop ]]; then
-  # clean shutdown via DevTools so cookies are written to disk; pkill only as a fallback
-  uv run --quiet --python 3.14 --with playwright python -I "$HOME/.browser-profiles/close_browser.py" 2>/dev/null \
-    || pkill -f -- "^/opt/google/chrome/chrome .*--user-data-dir=$PROFILE" || { echo "not running"; exit 0; }
-  for _ in {1..20}; do pgrep -f -- "^/opt/google/chrome/chrome .*--user-data-dir=$PROFILE" >/dev/null || { echo "stopped"; exit 0; }; sleep 0.5; done
-  echo "still running"; exit 1
-fi
-if curl -fs "http://127.0.0.1:$PORT/json/version" >/dev/null; then echo "Something is already listening on $PORT (login browser already running?)"; exit 1; fi
-cat <<MSG
-Login browser starting (headless, profile $PROFILE, port $PORT, localhost only).
+CHROME_RE="^/opt/google/chrome/chrome .*--user-data-dir=$PROFILE"
+
+running() { curl -fs "http://127.0.0.1:$PORT/json/version" >/dev/null 2>&1; }
+
+start() {
+    if running; then return 0; fi
+    local major ua
+    major="$(google-chrome --version | awk '{split($3,v,"."); print v[1]}')"
+    # the default UA says "HeadlessChrome", which login pages often reject
+    ua="${AGENT_UA:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$major.0.0.0 Safari/537.36}"
+    install -d -m 700 "$PROFILE"
+    setsid nohup google-chrome --headless=new --remote-debugging-address=127.0.0.1 \
+        --remote-debugging-port="$PORT" --user-data-dir="$PROFILE" --password-store=basic \
+        --no-first-run --no-default-browser-check --window-size=1440,900 \
+        --user-agent="$ua" about:blank >"$LOG" 2>&1 < /dev/null &
+    for _ in {1..30}; do running && break; sleep 0.5; done
+    running || { echo "Chrome did not come up; see $LOG"; exit 1; }
+    cat <<MSG
+Login browser running in the background (profile $PROFILE, localhost:$PORT).
 On the Mac:
-  1. ssh -N -L $PORT:localhost:$PORT ben@ben-XPS-13-9380.local
+  1. ssh -N -L $PORT:localhost:$PORT ben@$(hostname).local     (in a LOCAL Mac terminal)
   2. Chrome -> chrome://inspect -> Configure... -> add localhost:$PORT
-  3. Open sites from here: agent-browser-login open https://example.com/login
-     then on the Mac click "inspect" (or "inspect fallback" if the Mac's Chrome is older) and log in
-When done: run agent-browser-export in another shell WHILE this browser is still open
-(session-only cookies are lost when Chrome closes), then 'agent-browser-login stop'
-(a clean close keeps the profile logged in for next time).
+Here:   agent-browser-login open https://site/login   then click "inspect" on the Mac and log in
+Done:   agent-browser-export   (while it is still running), then   agent-browser-login stop
 MSG
-exec google-chrome --headless=new --remote-debugging-address=127.0.0.1 --remote-debugging-port="$PORT" \
-  --user-data-dir="$PROFILE" --password-store=basic --no-first-run --no-default-browser-check \
-  --window-size=1440,900 --user-agent="${AGENT_UA:-$(google-chrome --version | awk '{split($3,v,"."); printf "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/%s.0.0.0 Safari/537.36", v[1]}')}" about:blank
+}
+
+case "${1:-start}" in
+start) start ;;
+open)
+    [[ -n "${2:-}" ]] || { echo "usage: agent-browser-login open URL"; exit 1; }
+    start >/dev/null
+    curl -fs -X PUT "http://127.0.0.1:$PORT/json/new?$2" >/dev/null
+    echo "opened $2 - on the Mac, refresh chrome://inspect and click inspect under it"
+    ;;
+status)
+    if running; then
+        echo "running on localhost:$PORT; tabs:"
+        curl -fs "http://127.0.0.1:$PORT/json/list" | python3 -c \
+            'import json,sys; [print("  ",t["title"][:50],"|",t["url"][:80]) for t in json.load(sys.stdin) if t["type"]=="page"]'
+    else echo "not running"; fi
+    ;;
+stop)
+    running || pgrep -f -- "$CHROME_RE" >/dev/null || { echo "not running"; exit 0; }
+    # clean shutdown via DevTools so cookies reach the disk; pkill only as a fallback
+    uv run --quiet --python 3.14 --with playwright python -I "$HOME/.browser-profiles/close_browser.py" 2>/dev/null \
+        || pkill -f -- "$CHROME_RE" || true
+    for _ in {1..20}; do pgrep -f -- "$CHROME_RE" >/dev/null || { echo "stopped"; exit 0; }; sleep 0.5; done
+    echo "still running"; exit 1
+    ;;
+*) sed -n '2,9p' "$0"; exit 1 ;;
+esac
