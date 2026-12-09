@@ -149,11 +149,10 @@ if [[ -f "$SCRIPT_DIR/claude/settings.json" ]]; then
     fi
 fi
 
-# tmux session persistence + Claude Code session launchers
-if [[ -x "$SCRIPT_DIR/tmux-sessions/install.sh" ]]; then
-    echo "Installing tmux session tooling..."
-    "$SCRIPT_DIR/tmux-sessions/install.sh"
-fi
+# tmux session tooling (tmux-snap timer, byobu keys, cld-spawn / cdx-spawn) is
+# retired in favor of Rex (rex/ below) and is not installed here. The cld*
+# launchers it ships (tmux-sessions/shell/cld.zsh) are sourced by .zshrc.
+# For a tmux fallback, run tmux-sessions/install.sh by hand.
 
 # Claude Code mods: this repo is a plugin marketplace (.claude-plugin/marketplace.json).
 # A folder marketplace is read in place, so edits here take effect with /reload-plugins.

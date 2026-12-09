@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Install the tmux session-persistence tooling on this machine.
 #
+# RETIRED (2026-12-09): the harness runs in Rex now (see ../rex/), and setup.sh
+# no longer calls this script. Run it by hand only to fall back to tmux.
+#
 #   ./tmux-sessions/install.sh            # install / re-install
 #   ./tmux-sessions/install.sh --uninstall
 #
