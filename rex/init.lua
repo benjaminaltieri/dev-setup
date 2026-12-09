@@ -5,6 +5,7 @@
 -- F7 scrollback, F8 rename, F11 zoom and move) on top of Rex's own cmd-based
 -- defaults, which are left in place, plus byobu's modifier+arrow navigation.
 -- No cmd key is bound: cmd shortcuts stay macOS's and Rex's.
+-- F6 switches hosts (byobu's F6 detached from the server; here it changes server).
 --
 -- Replaced Rex defaults: alt+left / alt+right (word movement in the shell)
 -- now switch tabs as in byobu; alt+f / alt+b still move by word.
@@ -53,6 +54,9 @@ local KEYS = {
   { "alt+shift+right", "pane.resize",               { direction = "right" },      "Resize pane: move border right" },
   { "alt+shift+up",    "pane.resize",               { direction = "up" },         "Resize pane: move border up" },
   { "alt+shift+down",  "pane.resize",               { direction = "down" },       "Resize pane: move border down" },
+
+  -- F6: hosts (byobu: detach from this server; here, switch to another)
+  { "f6",              "client.host.switch",        nil,                          "Switch host" },
 
   -- F5: reload this file (byobu: reload profile)
   { "f5",              "client.config.reload",      nil,                          "Reload Rex config" },
