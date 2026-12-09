@@ -64,4 +64,20 @@ if command -v claude >/dev/null 2>&1; then
         --output-dir "$HOME/.browser-profiles/screenshots"
 fi
 
+# --- machine-context skill: managed headless section (replaced on every run) ---
+MC="$HOME/.claude/skills/machine-context/SKILL.md"
+[ -f "$MC" ] || "$HDIR/../claude/setup-claude.sh"
+python3 - "$MC" "$HDIR/machine-context-headless.md" "$USER" "$(hostname)" <<'PY'
+import sys, re
+mc, src, user, host = sys.argv[1:]
+body = open(src).read().replace("{{USER}}", user).replace("{{HOSTNAME}}", host).strip()
+begin, end = "<!-- >>> dev-setup headless >>> -->", "<!-- <<< dev-setup headless <<< -->"
+block = f"{begin}\n<!-- Managed by dev-setup headless/setup-headless.sh; edits inside are overwritten. -->\n{body}\n{end}"
+s = open(mc).read()
+s = re.sub(re.escape(begin) + ".*?" + re.escape(end), lambda m: block, s, flags=re.S) if begin in s \
+    else s.rstrip() + "\n\n" + block + "\n"
+s = s.replace("- **Role:** workstation (edit if this machine has a special role)", "- **Role:** headless agent box (see Headless operation)")
+open(mc, "w").write(s)
+PY
+
 echo "Headless setup done. Reboot to land in text mode (desktop on demand: sudo systemctl start gdm)."

@@ -136,4 +136,7 @@ git -C ~/.vim submodule update --init
 [ -L ~/.vimrc ] || ln -s ~/.vim/vimrc ~/.vimrc
 vim -E -s -u ~/.vimrc +PluginInstall +qall </dev/null || true
 
+# --- Claude Code: global CLAUDE.md + local machine-context skill -------------
+"$SCRIPT_DIR/claude/setup-claude.sh"
+
 echo "dev-setup complete. Open a new shell (and log out/in for the docker group)."

@@ -55,6 +55,19 @@ symlinked to `~/.vim/vimrc`, and Vundle plugins are installed headless.
 ## Shell Aliases
 See `shell_aliases.sh` (shared with the macOS branches); includes `ktl`/`kctl` for `kubectl`.
 
+## Claude Code context
+`setup.sh` runs `claude/setup-claude.sh`, which:
+* copies `claude/CLAUDE.md` to `~/.claude/CLAUDE.md`: portable global instructions (git and merge
+  rules, uv-only Python, safety, working style). It backs up a locally edited copy first. Edit it here.
+* creates `~/.claude/skills/machine-context/SKILL.md` **once**, from `claude/machine-context/SKILL.md.template`
+  (hostname, hardware, OS, uv Pythons). From then on it belongs to that machine: agents keep it current,
+  it is never overwritten, and it is never shared. The claude-skills repo ignores it via `.gitignore`
+  and `.git/info/exclude`.
+
+`headless/setup-headless.sh` adds a managed "Headless operation" + "Browser logins" block to that skill,
+taken from `headless/machine-context-headless.md` and replaced on every run. That block includes how
+an agent should drive a browser login for the user.
+
 ## Headless box (optional add-on: `headless/`)
 For a laptop that runs lid-closed in a closet as an always-on agent box, reached from the Mac
 over SSH (Rex). Run `./setup.sh` first, then `./headless/setup-headless.sh`, then reboot.
@@ -78,16 +91,18 @@ default), or it won't come up at boot without a login.
 ### Browser logins for agents
 The Playwright MCP runs `--headless --isolated` with `--storage-state ~/.browser-profiles/agent-state.json`,
 so every agent session gets its own fresh headless Chrome that is already logged in.
-To log in to a site (or after a login expires):
-1. XPS: `agent-browser-login open <url>` (starts headless Chrome in the background if needed, DevTools on
-   localhost:9222, profile `~/.browser-profiles/agent`; `status` lists tabs)
+Normally the agent drives this (see the "Browser logins" section in the machine-context skill) and
+just tells you the two Mac-side steps. By hand, to log in to a site (or after a login expires):
+1. XPS: `agent-browser-login open <url>` starts headless Chrome in the background if needed (DevTools on
+   localhost:9222, profile `~/.browser-profiles/agent`) and prints a link to that tab's live view.
+   `status` lists every tab with its link.
 2. Mac, in a **local** terminal: `ssh -N -L 9222:localhost:9222 ben@<host>.local`
-3. Mac Chrome: `chrome://inspect` -> Configure -> `localhost:9222`, then **inspect** the tab (**inspect fallback**
-   if the Mac's Chrome is older) and log in. The page's own "Open" box can't open tabs: it sends GET
-   and Chrome now requires PUT, so open more sites with `agent-browser-login open <url>`.
-4. XPS: `agent-browser-export` **while the browser is still open** (session-only cookies die with it),
+3. Mac Chrome: open the printed link and log in on the live page. Avoid `chrome://inspect`: its
+   "Open" box can't open tabs (it sends GET, and Chrome now requires PUT), and it lists extra tabs.
+4. XPS: `agent-browser-export` **while the browser is still running** (session-only cookies die with it),
    then `agent-browser-login stop` (a clean close, so the profile stays logged in).
-5. Restart Claude sessions.
+5. Restart Claude sessions, or `browser_close` the Playwright browser so it reloads the state.
+   `agent-browser-login reset` logs everything out (deletes the profile, empties the state).
 
 `agent-state.json` works like a password file (mode 0600, never commit it). Every agent with
 browser tools is logged in as whoever logged in here, so prefer a separate account for agents.
