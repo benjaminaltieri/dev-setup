@@ -94,6 +94,13 @@ if ! command -v claude >/dev/null 2>&1 && [[ ! -x "$HOME/.local/bin/claude" ]]; 
     curl -fsSL https://claude.ai/install.sh | bash
 fi
 
+# Install Codex CLI (standalone installer: releases under ~/.codex/packages/standalone,
+# linked as ~/.local/bin/codex; it updates itself). Non-interactive skips "Start Codex now?".
+if ! command -v codex >/dev/null 2>&1 && [[ ! -x "$HOME/.local/bin/codex" ]]; then
+    echo "Installing Codex CLI..."
+    curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=true sh
+fi
+
 # Go directory setup
 echo "Setting up Go environment..."
 mkdir -p ~/go
@@ -122,6 +129,13 @@ mkdir -p "$CLAUDE_DIR"
 if [[ -f "$SCRIPT_DIR/claude/CLAUDE.md" ]]; then
     cp "$SCRIPT_DIR/claude/CLAUDE.md" "$CLAUDE_DIR/"
     echo "Copied CLAUDE.md"
+fi
+
+# Personal slash commands (claude/commands/*.md -> ~/.claude/commands/)
+if [[ -d "$SCRIPT_DIR/claude/commands" ]]; then
+    mkdir -p "$CLAUDE_DIR/commands"
+    cp "$SCRIPT_DIR"/claude/commands/*.md "$CLAUDE_DIR/commands/"
+    echo "Copied slash commands"
 fi
 
 if [[ -f "$SCRIPT_DIR/claude/settings.json" ]]; then
