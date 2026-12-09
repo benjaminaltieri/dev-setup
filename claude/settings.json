@@ -1,4 +1,5 @@
 {
+  "cleanupPeriodDays": 365,
   "permissions": {
     "allow": [
       "Bash(git au:*)",
@@ -26,23 +27,30 @@
       "Bash(poetry --version:*)",
       "Bash(pytest:*)",
       "Bash(uv run pytest:*)"
-    ]
+    ],
+    "defaultMode": "auto"
   },
-  "hooks": {
-    "Notification": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "terminal-notifier -message \"Claude is waiting for input\"; afplay /System/Library/Sounds/Blow.aiff &"
-          }
-        ]
-      }
-    ]
-  },
+  "model": "opus",
+  "enableArtifact": false,
   "enabledPlugins": {
-    "example-skills@anthropic-agent-skills": true
+    "example-skills@anthropic-agent-skills": true,
+    "claude-md-management@claude-plugins-official": true,
+    "playwright@claude-plugins-official": true,
+    "session-color@dev-setup": true
   },
-  "alwaysThinkingEnabled": false
+  "alwaysThinkingEnabled": true,
+  "modelSettings": {
+    "claude-opus-5-5": {
+      "effortLevel": "high"
+    },
+    "claude-sonnet-5-5": {
+      "effortLevel": "high"
+    }
+  },
+  "skipDangerousModePermissionPrompt": true,
+  "autoCompactEnabled": true,
+  "idleCompaction": false,
+  "agentPushNotifEnabled": true,
+  "skipAutoPermissionPrompt": true,
+  "voiceEnabled": true
 }
