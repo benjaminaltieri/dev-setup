@@ -230,6 +230,12 @@ fi
 say "Claude Code configuration"
 mkdir -p "$HOME/.claude"
 install_dotfile "$SCRIPT_DIR/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
+# Personal slash commands (claude/commands/*.md -> ~/.claude/commands/)
+mkdir -p "$HOME/.claude/commands"
+for _f in "$SCRIPT_DIR"/claude/commands/*.md; do
+    install_dotfile "$_f" "$HOME/.claude/commands/$(basename "$_f")"
+done
+unset _f
 if [[ -f "$HOME/.claude/settings.json" ]] && [[ "$(/usr/bin/jq 'del(.theme) | length' "$HOME/.claude/settings.json")" != "0" ]]; then
     note "~/.claude/settings.json has its own settings; merge from $SCRIPT_DIR/claude/settings.json by hand"
 else
