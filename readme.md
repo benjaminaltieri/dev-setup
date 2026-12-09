@@ -55,7 +55,7 @@ symlinked to `~/.vim/vimrc`, and Vundle plugins are installed headless.
 ## Shell Aliases
 See `shell_aliases.sh` (shared with the macOS branches); includes `ktl`/`kctl` for `kubectl`.
 
-## Headless box (`linux-headless` branch)
+## Headless box (optional add-on: `headless/`)
 For a laptop that runs lid-closed in a closet as an always-on agent box, reached from the Mac
 over SSH (Rex). Run `./setup.sh` first, then `./headless/setup-headless.sh`, then reboot.
 
