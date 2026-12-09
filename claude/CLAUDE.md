@@ -331,5 +331,3 @@ When creating or updating Confluence pages using the Atlassian MCP tools:
 
 ## Python Development Guidelines
 - When building scripts in python from scratch, always prefer click over argparse
-- for python project managed by poetry, use pyenv version to see which python is in use and pyenv local to set the version to use
-- I am using a newer version of poetry. When locking, the --no-update flag is no longer available since the no update behavior is default for 2.x and above
