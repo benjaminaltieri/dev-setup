@@ -149,6 +149,19 @@ if command -v claude >/dev/null 2>&1 && [[ -f "$SCRIPT_DIR/.claude-plugin/market
     claude plugin install session-color@dev-setup --scope user || echo "session-color: install by hand (see claude/mods/session-color/README.md)"
 fi
 
+# Public plugins enabled in claude/settings.json (enabling alone does not install them).
+if command -v claude >/dev/null 2>&1; then
+    echo "Installing Claude Code plugins..."
+    claude plugin marketplace add anthropics/skills >/dev/null 2>&1 || echo "anthropic-agent-skills marketplace already added"
+    for plugin in example-skills@anthropic-agent-skills \
+                  claude-md-management@claude-plugins-official \
+                  playwright@claude-plugins-official \
+                  pyright-lsp@claude-plugins-official \
+                  rust-analyzer-lsp@claude-plugins-official; do
+        claude plugin install "$plugin" --scope user || echo "$plugin: install by hand"
+    done
+fi
+
 # Rex agent harness: keys, Codex resume wrapper and hook, agent-spawn skill,
 # agent-msg / agent-status. Rex itself is installed by hand (see rex/install.sh).
 if [[ -x "$SCRIPT_DIR/rex/install.sh" ]]; then
