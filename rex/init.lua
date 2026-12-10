@@ -36,8 +36,8 @@ local KEYS = {
   { "f4",              "client.tab.next",           nil,                          "Next tab" },
   { "shift+f3",        "pane.focus_previous",       nil,                          "Previous pane" },
   { "shift+f4",        "pane.focus_next",           nil,                          "Next pane" },
-  { "ctrl+f3",         "pane_swap_previous",        nil,                          "Swap pane with the previous one" },
-  { "ctrl+f4",         "pane_swap_next",            nil,                          "Swap pane with the next one" },
+  { "alt+f3",          "pane_swap_previous",        nil,                          "Swap pane with the previous one" },
+  { "alt+f4",          "pane_swap_next",            nil,                          "Swap pane with the next one" },
   { "ctrl+shift+f3",   "client.tab.move",           { direction = "backward" },   "Move tab left" },
   { "ctrl+shift+f4",   "client.tab.move",           { direction = "forward" },    "Move tab right" },
 
@@ -55,11 +55,11 @@ local KEYS = {
   { "alt+shift+up",    "pane.resize",               { direction = "up" },         "Resize pane: move border up" },
   { "alt+shift+down",  "pane.resize",               { direction = "down" },       "Resize pane: move border down" },
 
-  -- F6: hosts (byobu: detach from this server; here, switch to another)
-  { "f6",              "client.host.switch",        nil,                          "Switch host" },
-
   -- F5: reload this file (byobu: reload profile)
   { "f5",              "client.config.reload",      nil,                          "Reload Rex config" },
+
+  -- F6: hosts (byobu: detach from this server; here, switch to another)
+  { "f6",              "client.host.switch",        nil,                          "Switch host" },
 
   -- F7: scrollback
   { "f7",              "pane.copy_mode.enter",      nil,                          "Copy mode (scroll and select history)" },
@@ -126,14 +126,14 @@ end
 
 rex.action{
   name = "pane_swap_previous", title = "Swap Pane with Previous",
-  description = "byobu ctrl+F3: exchange the focused pane with the one before it.",
+  description = "byobu ctrl+F3 (alt+F3 here): exchange the focused pane with the one before it.",
   category = "Panes",
   run = function(ctx) swap_with(ctx, -1) end,
 }
 
 rex.action{
   name = "pane_swap_next", title = "Swap Pane with Next",
-  description = "byobu ctrl+F4: exchange the focused pane with the one after it.",
+  description = "byobu ctrl+F4 (alt+F4 here): exchange the focused pane with the one after it.",
   category = "Panes",
   run = function(ctx) swap_with(ctx, 1) end,
 }
