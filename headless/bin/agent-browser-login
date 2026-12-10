@@ -27,7 +27,8 @@ start() {
     ua="${AGENT_UA:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$major.0.0.0 Safari/537.36}"
     install -d -m 700 "$PROFILE"
     setsid nohup google-chrome --headless=new --remote-debugging-address=127.0.0.1 \
-        --remote-debugging-port="$PORT" --user-data-dir="$PROFILE" --password-store=basic \
+        --remote-debugging-port="$PORT" --remote-allow-origins="http://localhost:$PORT" \
+        --user-data-dir="$PROFILE" --password-store=basic \
         --no-first-run --no-default-browser-check --window-size=1440,900 \
         --user-agent="$ua" about:blank >"$LOG" 2>&1 < /dev/null &
     for _ in {1..30}; do running && break; sleep 0.5; done
