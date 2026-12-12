@@ -9,7 +9,7 @@ eval "$(/opt/homebrew/bin/brew shellenv)"
 export DEV_SETUP_DIR
 
 # Source shared aliases from dev-setup
-[[ -f "$DEV_SETUP_DIR/shell_aliases.sh" ]] && source "$DEV_SETUP_DIR/shell_aliases.sh"
+[[ -f "$DEV_SETUP_DIR/common/shell/aliases.sh" ]] && source "$DEV_SETUP_DIR/common/shell/aliases.sh"
 
 # Rust/Cargo
 [[ -f "$HOME/.cargo/env" ]] && source "$HOME/.cargo/env"
@@ -49,4 +49,4 @@ setopt INC_APPEND_HISTORY        # Add commands immediately
 
 # Named, resumable Claude Code sessions (clds, cldp), with tab completion.
 # Sourced last so compinit has already run.
-[[ -f "$DEV_SETUP_DIR/tmux-sessions/shell/cld.zsh" ]] && source "$DEV_SETUP_DIR/tmux-sessions/shell/cld.zsh"
+[[ -f "$DEV_SETUP_DIR/os/macos/legacy/tmux-sessions/shell/cld.zsh" ]] && source "$DEV_SETUP_DIR/os/macos/legacy/tmux-sessions/shell/cld.zsh"

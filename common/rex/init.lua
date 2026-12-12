@@ -262,7 +262,7 @@ for _, k in ipairs(KEYS) do
   if k[3] then rex.bind(k[1], k[2], k[3]) else rex.bind(k[1], k[2]) end
 end
 
--- Resume Codex through the codex-rex wrapper (dev-setup/rex/bin), which
+-- Resume Codex through the codex-rex wrapper (dev-setup/common/rex/bin), which
 -- re-registers with Rex at launch. Rex's built-in codex rule stays as a
 -- fallback for panes reported as plain `codex resume <uuid>`.
 rex.set("resume.trust.codex_rex", {

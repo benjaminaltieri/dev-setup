@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Install the Rex agent harness from this repo. Safe to run again.
 #
-#   rex/install.sh [--dry-run]
+#   common/rex/install.sh [--dry-run]
 #
 # Links (never copies), so edits in the repo take effect at once:
-#   rex/init.lua                 -> ~/.config/rex/init.lua   (keys, actions, codex_rex resume rule)
-#   rex/bin/*                    -> ~/.local/bin/            (codex-rex, codex-resume-report, agent-msg, agent-status)
-#   agents/skills/agent-spawn    -> ~/.claude/skills/ and ~/.agents/skills/ (Claude Code and Codex)
+#   common/rex/init.lua               -> ~/.config/rex/init.lua   (keys, actions, codex_rex resume rule)
+#   common/rex/bin/*              -> ~/.local/bin/            (codex-rex, codex-resume-report, agent-msg, agent-status)
+#   common/agents/skills/agent-spawn  -> ~/.claude/skills/ and ~/.agents/skills/ (Claude Code and Codex)
 # Registers codex-resume-report as a Codex SessionStart hook (after any hook
 # already there; Codex remembers approvals by position), runs `rex skill setup`
 # (Rex's own skill and hooks for each agent), and checks the config.
@@ -80,4 +80,4 @@ if [[ -x "$REX" ]]; then
 else
   echo "  skip    Rex not installed: install the app, then run this again"
 fi
-echo "  note    the 'codex' alias to codex-rex lives in shell_aliases.sh"
+echo "  note    the 'codex' alias to codex-rex lives in common/shell/aliases.sh"
