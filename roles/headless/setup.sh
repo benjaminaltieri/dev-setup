@@ -81,6 +81,13 @@ s = open(mc).read()
 s = re.sub(re.escape(begin) + ".*?" + re.escape(end), lambda m: block, s, flags=re.S) if begin in s \
     else s.rstrip() + "\n\n" + block + "\n"
 s = s.replace("- **Role:** workstation (edit if this machine has a special role)", "- **Role:** headless agent box (see Headless operation)")
+orig = open(mc).read()
+if s != orig:
+    # Anything hand-written inside the markers is replaced: keep a copy and say so.
+    import time, shutil
+    bak = f"{mc}.bak-{time.strftime('%Y%m%d-%H%M%S')}"
+    shutil.copy2(mc, bak)
+    print(f"  backup  {bak} (the managed headless block changed; move hand edits outside the markers)")
 open(mc, "w").write(s)
 PY
 
