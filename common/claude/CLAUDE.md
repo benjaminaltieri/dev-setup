@@ -54,32 +54,10 @@ cd .trees/issue-name
 #### Cleaning Up
 ```bash
 # After merging or abandoning work
-git wtr issue-name               # Remove worktree (also clears its poetry envs)
+git wtr issue-name               # Remove worktree
 git wtrf issue-name              # Force remove (when wtr fails)
 git branch -D benaltieri/issue-name  # Force delete branch
 ```
-
-**Always tear down through `git wtr` / `git wtrf`, never a bare
-`git worktree remove` or `rm -rf .trees/<name>`.** poetry keys each virtualenv
-to a hash of the absolute project path, so every worktree builds its own env
-(easily hundreds of MB) under `~/Library/Caches/pypoetry/virtualenvs`.
-`git worktree remove` deletes the tree but never the env, and the orphan is
-then unreachable: nothing left on disk maps back to it, so dead envs pile up
-into tens of GB.
-
-Both aliases call `git wtvenv` first, which walks every `pyproject.toml`
-in the worktree and removes the matching cache entries. It walks the whole
-tree rather than just the root because monorepos key envs to subpackage paths:
-a monorepo's envs belong to `.trees/<branch>/packages/<package>`, not the
-worktree root, so a root-only cleanup misses all of them.
-
-```bash
-git wtvenv .trees/issue-name -n   # dry run, show what would be freed
-```
-
-Source lives in `$DEV_SETUP_DIR/bin/git-wtvenv`, symlinked into
-`~/.local/bin` by `setup.sh`. It must run before the worktree is removed, while
-the `pyproject.toml` files are still readable.
 
 ## Claude Code Session Launchers (`cld*`)
 
@@ -160,25 +138,6 @@ Rules that carried over from the tmux harness:
 tmux and byobu were retired on 2026-12-09 in favor of Rex (`rex/` in this repo).
 `cld-spawn` and `cdx-spawn` still exist in `tmux-sessions/` but work only inside
 tmux; don't use them in Rex.
-
-## Confluence Page Formatting Guidelines
-
-When creating or updating Confluence pages using the Atlassian MCP tools:
-
-### No Redundant Titles
-- **Do NOT include an H1 heading** (`# Page Title`) that duplicates the page title. Confluence already renders the page title inline at the top of the document. Starting content with `# Same Title` creates a redundant, ugly double-title.
-- Start page content directly with the first meaningful element (blockquote, paragraph, heading at H2 level, etc.)
-
-### Table Column Widths
-- Confluence's default table layout gives all columns equal width, which causes excessive wrapping and tall rows when some columns contain significantly more text than others.
-- When creating pages via the API with `contentFormat: "markdown"`, Confluence generates default equal-width tables. **After creating the page**, do an update pass using `contentFormat: "adf"` to set explicit column widths on tables where column content lengths vary significantly.
-- **Sizing principle:** Allocate column width proportional to content length. Columns with short values (IDs, numbers, severity labels) should be narrow; columns with prose (rationale, notes, descriptions) should be wide.
-- For tables where one column has much longer text, give that column 50-60% of the total width.
-- Example width ratios for common table patterns:
-  - `| # | Name | Description |` -- use roughly `[10%, 30%, 60%]`
-  - `| Item | Severity | Notes |` -- use roughly `[25%, 15%, 60%]`
-  - `| Flag | Default | Effect |` -- use roughly `[15%, 25%, 60%]`
-- If a table has a "wide" layout (lots of columns or content), consider using `layout: "center"` with a wider total width (e.g., 1011px) instead of the default 760px
 
 ## Python Development Guidelines
 - When building scripts in python from scratch, always prefer click over argparse
