@@ -71,7 +71,7 @@ fi
 # --- machine-context skill: managed headless section (replaced on every run) ---
 MC="$HOME/.claude/skills/machine-context/SKILL.md"
 [ -f "$MC" ] || { echo "!! $MC missing: run the common layer first (../../setup.sh)"; exit 1; }
-python3 - "$MC" "$HDIR/machine-context-headless.md" "$USER" "$(hostname)" <<'PY'
+python3 - "$MC" "$HDIR/machine-context.md" "$USER" "$(hostname)" <<'PY'
 import sys, re
 mc, src, user, host = sys.argv[1:]
 body = open(src).read().replace("{{USER}}", user).replace("{{HOSTNAME}}", host).strip()
