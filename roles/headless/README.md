@@ -12,6 +12,7 @@ Re-running is safe: services are only reloaded when their config file changed.
 | The GDM login screen doesn't suspend after 20 min on AC | `/etc/gdm3/greeter.dconf-defaults` `sleep-inactive-ac-type='nothing'` | comment the line out again |
 | Boot to text mode (frees ~0.6 GB RAM) | `systemctl set-default multi-user.target` | `... graphical.target` |
 | The console screen turns off after 60 s idle | kernel arg `consoleblank=60` in `/etc/default/grub` | remove it, then run `update-grub` |
+| GPU access for headless Chrome without a console login | `usermod -aG render $USER` (logind only grants `/dev/dri` ACLs to a local seat session) | `gpasswd -d $USER render` |
 | Readable console font on 4K | `/etc/default/console-setup` TerminusBold 16x32 | `FONTFACE="Fixed"`, `FONTSIZE="8x16"` |
 
 The desktop on demand: `sudo systemctl start gdm` (stop it with `sudo systemctl stop gdm`).
@@ -20,7 +21,8 @@ The Wi-Fi connection has to be saved system-wide with its password (NetworkManag
 default), or it won't come up at boot without a login.
 
 ## Browser logins for agents
-The Playwright MCP runs `--headless --isolated` with `--storage-state ~/.browser-profiles/agent-state.json`,
+The Playwright MCP runs `--headless --isolated --config ~/.browser-profiles/playwright-mcp.json` (GPU
+rendering: ANGLE over Vulkan on the Intel GPU instead of CPU SwiftShader) with `--storage-state ~/.browser-profiles/agent-state.json`,
 so every agent session gets its own fresh headless Chrome that is already logged in.
 Normally the agent drives this (see the "Browser logins" section in the machine-context skill) and
 just tells you the two Mac-side steps. By hand, to log in to a site (or after a login expires):

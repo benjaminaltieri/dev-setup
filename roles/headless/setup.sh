@@ -54,16 +54,25 @@ if ! grep -q '^FONTFACE="TerminusBold"' /etc/default/console-setup || ! grep -q 
     sudo setupcon --save-only
 fi
 
+# --- GPU: render node access without a console login -----------------------------
+# logind only grants /dev/dri access (an ACL) to a local seat session; a headless box usually
+# has none, so headless Chrome would fall back to SwiftShader. Takes effect at next login/reboot.
+id -nG "$USER" | tr ' ' '\n' | grep -qx render || sudo usermod -aG render "$USER"
+
 # --- headless browser logins for agents ----------------------------------------
 install -d -m 700 "$HOME/.browser-profiles" "$HOME/.browser-profiles/agent" "$HOME/.browser-profiles/screenshots"
-install -m 0644 "$HDIR/browser/export_state.py" "$HDIR/browser/close_browser.py" "$HOME/.browser-profiles/"
+install -m 0644 "$HDIR/browser/export_state.py" "$HDIR/browser/close_browser.py" \
+    "$HDIR/browser/playwright-mcp.json" "$HOME/.browser-profiles/"
 install -D -m 0755 "$HDIR/bin/agent-browser-login" "$HDIR/bin/agent-browser-export" -t "$HOME/.local/bin/"
 [ -f "$HOME/.browser-profiles/agent-state.json" ] || \
     (umask 077; echo '{"cookies":[],"origins":[]}' > "$HOME/.browser-profiles/agent-state.json")
 if command -v claude >/dev/null 2>&1; then
     claude mcp remove playwright -s user >/dev/null 2>&1 || true
     (cd "$HOME" && claude mcp remove playwright -s local >/dev/null 2>&1) || true
+    # --config: Chrome renders WebGL on the Intel GPU (ANGLE over Vulkan) instead of SwiftShader on
+    # the CPU, so frame rates are real (~60 fps headless cap vs ~13) and animated pages stay cheap.
     claude mcp add playwright -s user -- npx @playwright/mcp@latest --headless --isolated --browser chrome \
+        --config "$HOME/.browser-profiles/playwright-mcp.json" \
         --storage-state "$HOME/.browser-profiles/agent-state.json" \
         --output-dir "$HOME/.browser-profiles/screenshots"
 fi

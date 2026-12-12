@@ -47,3 +47,24 @@ Gotchas: Google often refuses sign-in in a remotely controlled browser. The fall
 Chrome on Xvfb + x11vnc, not built yet. Only one browser can use the profile folder at a time.
 Never print, copy or commit `agent-state.json` or the profile folder. If the Mac's Chrome is older
 than this machine's (`google-chrome --version`), update the Mac or both together.
+
+## GPU rendering (headless browsers, frame rates)
+There is a GPU (Intel UHD 620, i915 + Mesa) and headless Chrome can use it, but **not by default**:
+with no flags it renders WebGL on the CPU with SwiftShader (about 7-13 fps on a shader-heavy page,
+and several cores busy). The agent Playwright MCP is launched with
+`--config ~/.browser-profiles/playwright-mcp.json`, which passes
+`--use-angle=vulkan --enable-features=Vulkan --ignore-gpu-blocklist --enable-gpu`, so its pages
+render on the GPU (headless frames cap at about 60 fps).
+
+- **Before trusting a frame rate, check the renderer.** In the page:
+  `gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL)` must name
+  `Intel(R) UHD Graphics 620`, not `SwiftShader`. A session started before 2026-12-12 still has the
+  old MCP; restart it (or `browser_close`) to pick up the config.
+- **Chrome you launch yourself** (Playwright scripts, `google-chrome --headless=new`) needs the
+  same four flags (`launchOptions.args` in Playwright). `--use-gl=angle --use-angle=gl-egl` also
+  works; `--use-angle=gl` does not (no display).
+- **Access:** `ben` is in the `render` group, so `/dev/dri/renderD128` works without a console
+  login. If the renderer says SwiftShader despite the flags, check `ls -l /dev/dri` and `id`.
+- **Thermals:** GPU rendering is far cheaper than SwiftShader, but the GPU shares the CPU's
+  package power; a long animated benchmark still heats the box. Close pages when done.
+- The Playwright MCP refuses `file://` URLs; serve local test pages over `http://127.0.0.1`.
