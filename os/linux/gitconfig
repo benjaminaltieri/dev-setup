@@ -1,0 +1,4 @@
+# Linux additions to the shared git config (included from ~/.gitconfig as ~/.gitconfig.os).
+# Clone and push over SSH: https://github.com/ URLs are rewritten.
+[url "git@github.com:"]
+    insteadOf = https://github.com/

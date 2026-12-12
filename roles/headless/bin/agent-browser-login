@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Headless Chrome on the agent profile with DevTools on localhost:9222, for logging in to
+# sites from the Mac (ssh -L 9222:localhost:9222, then a per-tab link). Runs in the background.
+#   agent-browser-login [start]     start it (no-op if already running)
+#   agent-browser-login open URL    open a tab (starts the browser if needed) and print a link to
+#                                   that tab's live view for the Mac's Chrome (no chrome://inspect needed)
+#   agent-browser-login status      running? which tabs?
+#   agent-browser-login stop        clean shutdown (cookies are written to disk)
+#   agent-browser-login reset       stop, delete the profile, and empty the saved state (log out everything)
+# After logging in: agent-browser-export (while running), then agent-browser-login stop.
+set -euo pipefail
+PROFILE="$HOME/.browser-profiles/agent"
+LOG="$HOME/.browser-profiles/login-browser.log"
+PORT="${PORT:-9222}"
+CHROME_RE="^/opt/google/chrome/chrome .*--user-data-dir=$PROFILE"
+
+running() { curl -fs "http://127.0.0.1:$PORT/json/version" >/dev/null 2>&1; }
+# Per-tab DevTools page (served by this Chrome, so the versions always match); opened in the Mac's
+# Chrome through the ssh tunnel it shows the live page, which you can click and type into.
+link() { echo "http://localhost:$PORT/devtools/inspector.html?ws=localhost:$PORT/devtools/page/$1"; }
+
+start() {
+    if running; then return 0; fi
+    local major ua
+    major="$(google-chrome --version | awk '{split($3,v,"."); print v[1]}')"
+    # the default UA says "HeadlessChrome", which login pages often reject
+    ua="${AGENT_UA:-Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$major.0.0.0 Safari/537.36}"
+    install -d -m 700 "$PROFILE"
+    setsid nohup google-chrome --headless=new --remote-debugging-address=127.0.0.1 \
+        --remote-debugging-port="$PORT" --remote-allow-origins="http://localhost:$PORT" \
+        --user-data-dir="$PROFILE" --password-store=basic \
+        --no-first-run --no-default-browser-check --window-size=1440,900 \
+        --user-agent="$ua" about:blank >"$LOG" 2>&1 < /dev/null &
+    for _ in {1..30}; do running && break; sleep 0.5; done
+    running || { echo "Chrome did not come up; see $LOG"; exit 1; }
+    cat <<MSG
+Login browser running in the background (profile $PROFILE, localhost:$PORT).
+On the Mac:
+  ssh -N -L $PORT:localhost:$PORT ben@$(hostname).local     (in a LOCAL Mac terminal)
+Here:   agent-browser-login open https://site/login   -> prints a link to open in the Mac's Chrome
+Done:   agent-browser-export   (while it is still running), then   agent-browser-login stop
+MSG
+}
+
+case "${1:-start}" in
+start) start ;;
+open)
+    [[ -n "${2:-}" ]] || { echo "usage: agent-browser-login open URL"; exit 1; }
+    start >/dev/null
+    id="$(curl -fs -X PUT "http://127.0.0.1:$PORT/json/new?$2" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
+    echo "opened $2"
+    echo "Mac (tunnel running): open this in Chrome:  $(link "$id")"
+    ;;
+status)
+    if running; then
+        echo "running on localhost:$PORT; tabs:"
+        curl -fs "http://127.0.0.1:$PORT/json/list" | python3 -c \
+            'import json,sys; [print(t["id"], "|", t["title"][:50], "|", t["url"][:80]) for t in json.load(sys.stdin) if t["type"]=="page"]' |
+            while IFS= read -r line; do echo "  ${line#* | }"; echo "    $(link "${line%% *}")"; done
+    else echo "not running"; fi
+    ;;
+stop)
+    running || pgrep -f -- "$CHROME_RE" >/dev/null || { echo "not running"; exit 0; }
+    # clean shutdown via DevTools so cookies reach the disk; pkill only as a fallback
+    uv run --quiet --python 3.14 --with playwright python -I "$HOME/.browser-profiles/close_browser.py" 2>/dev/null \
+        || pkill -f -- "$CHROME_RE" || true
+    for _ in {1..20}; do pgrep -f -- "$CHROME_RE" >/dev/null || { echo "stopped"; exit 0; }; sleep 0.5; done
+    echo "still running"; exit 1
+    ;;
+reset)
+    "$0" stop >/dev/null
+    rm -rf "$PROFILE" "$LOG" && install -d -m 700 "$PROFILE"
+    (umask 077; echo '{"cookies":[],"origins":[]}' > "$HOME/.browser-profiles/agent-state.json")
+    echo "reset: profile deleted, agent-state.json emptied (restart Claude sessions or browser_close to drop logins already loaded)"
+    ;;
+*) sed -n '2,11p' "$0"; exit 1 ;;
+esac
