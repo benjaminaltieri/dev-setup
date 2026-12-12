@@ -9,7 +9,7 @@
 ## Writing Style
 
 ### Proper nouns for software tools
-When referencing software tools, packages, or CLIs, preserve their original casing exactly as shown in the repo or tool (e.g., `poetry`, `uv`, not Poetry or UV). Keep kebab-case, snake_case, etc. as-is. In Markdown, use inline code formatting to make these names stand out.
+When referencing software tools, packages, or CLIs, preserve their original casing exactly as shown in the repo or tool (e.g., `uv`, `ruff`, not UV or Ruff). Keep kebab-case, snake_case, etc. as-is. In Markdown, use inline code formatting to make these names stand out.
 
 Use rich Markdown formatting when appropriate -- inline code, bold, tables, headers. I like that style.
 
@@ -141,5 +141,3 @@ tmux; don't use them in Rex.
 
 ## Python Development Guidelines
 - When building scripts in python from scratch, always prefer click over argparse
-- for python project managed by poetry, use pyenv version to see which python is in use and pyenv local to set the version to use
-- I am using a newer version of poetry. When locking, the --no-update flag is no longer available since the no update behavior is default for 2.x and above
