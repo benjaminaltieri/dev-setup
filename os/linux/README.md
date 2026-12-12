@@ -40,6 +40,12 @@ so the `docker` group membership takes effect.
   (`~/.bash_eternal_history`), and sources `common/shell/aliases.sh` from this repo.
 * Caps Lock is remapped to Escape (`gsettings ... xkb-options "['caps:escape']"`).
 
+## Codex
+On Ubuntu 24.04 (`kernel.apparmor_restrict_unprivileged_userns=1`) Codex's bubblewrap sandbox
+cannot start, so `install.sh` prepends `sandbox_mode = "danger-full-access"` to
+`~/.codex/config.toml` (only if no `sandbox_mode` is set). The proper fix, an AppArmor profile
+that lets `bwrap` create user namespaces, is not applied.
+
 ## VIM Setup
 [dotvim](https://github.com/benjaminaltieri/dotvim) is cloned to `~/.vim`, `~/.vimrc` is
 symlinked to `~/.vim/vimrc`, and Vundle plugins are installed headless.

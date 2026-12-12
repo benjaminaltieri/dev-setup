@@ -95,6 +95,23 @@ if [ ! -x /usr/local/go/bin/go ]; then
     rm -rf "$tmp"
 fi
 
+# --- Codex: sandbox off by default where bubblewrap cannot run --------------------
+# Ubuntu 24.04 sets kernel.apparmor_restrict_unprivileged_userns=1, which stops Codex's
+# bwrap sandbox from creating user namespaces: every sandboxed command fails, and the
+# fallback approval is rejected in non-interactive and spawned sessions. Set the default
+# in config.toml rather than a launch flag, because Rex resumes Codex panes without
+# their original flags. A top-level key has to precede any [table], so it is prepended.
+# An existing sandbox_mode line is left alone.
+CODEX_CFG="$HOME/.codex/config.toml"
+if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
+    mkdir -p "$(dirname "$CODEX_CFG")"; touch "$CODEX_CFG"
+    if ! grep -q '^sandbox_mode[[:space:]]*=' "$CODEX_CFG"; then
+        { echo '# dev-setup os/linux: bwrap cannot create user namespaces here (AppArmor), so no sandbox.'
+          echo 'sandbox_mode = "danger-full-access"'; echo; cat "$CODEX_CFG"; } > "$CODEX_CFG.tmp"
+        mv "$CODEX_CFG.tmp" "$CODEX_CFG"
+    fi
+fi
+
 # --- gh: SSH for git operations (the common layer installs ~/.gitconfig) -------
 gh auth status >/dev/null 2>&1 && gh config set git_protocol ssh
 
