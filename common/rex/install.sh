@@ -4,9 +4,10 @@
 #   common/rex/install.sh [--dry-run]
 #
 # Links (never copies), so edits in the repo take effect at once:
-#   common/rex/init.lua               -> ~/.config/rex/init.lua   (keys, actions, codex_rex resume rule)
-#   common/rex/bin/*              -> ~/.local/bin/            (codex-rex, codex-resume-report, agent-msg, agent-status)
-#   common/agents/skills/agent-spawn  -> ~/.claude/skills/ and ~/.agents/skills/ (Claude Code and Codex)
+#   common/rex/init.lua              -> ~/.config/rex/init.lua  (codex_rex resume rule; loads keys.lua if present)
+#   os/macos/rex/keys.lua            -> ~/.config/rex/keys.lua  (macOS only: byobu-style keys and actions)
+#   common/rex/bin/*                 -> ~/.local/bin/           (codex-rex, codex-resume-report, agent-msg, agent-status)
+#   common/agents/skills/agent-spawn -> ~/.claude/skills/ and ~/.agents/skills/ (Claude Code and Codex)
 # Registers codex-resume-report as a Codex SessionStart hook (after any hook
 # already there; Codex remembers approvals by position), runs `rex skill setup`
 # (Rex's own skill and hooks for each agent), and checks the config.
@@ -15,7 +16,9 @@
 # https://www.superlogical.com/rex/docs/installation
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO="$(dirname "$DIR")"
+COMMON="$(dirname "$DIR")"
+REPO="$(dirname "$COMMON")"
+OS="${DEV_SETUP_OS:-$(case "$(uname -s)" in Darwin) echo macos ;; *) echo linux ;; esac)}"
 DRY=0; [[ "${1:-}" == "--dry-run" ]] && DRY=1
 run() { if (( DRY )); then echo "  would: $*"; else "$@"; fi; }
 
@@ -31,12 +34,15 @@ link() {   # link SRC DEST: replace a link, back up a real file once
 
 echo "Rex harness:"
 link "$DIR/init.lua" "$HOME/.config/rex/init.lua"
+if [[ -f "$REPO/os/$OS/rex/keys.lua" ]]; then
+  link "$REPO/os/$OS/rex/keys.lua" "$HOME/.config/rex/keys.lua"
+fi
 for f in "$DIR"/bin/*; do
   run chmod +x "$f"
   link "$f" "$HOME/.local/bin/$(basename "$f")"
 done
 for root in "$HOME/.claude/skills" "$HOME/.agents/skills"; do
-  link "$REPO/agents/skills/agent-spawn" "$root/agent-spawn"
+  link "$COMMON/agents/skills/agent-spawn" "$root/agent-spawn"
 done
 
 # Codex SessionStart hook that lets codex-rex learn a new session's thread id.
@@ -63,11 +69,12 @@ if command -v codex >/dev/null 2>&1 || [[ -d "$HOME/.codex" ]]; then
   fi
 fi
 
-# Rex's CLI: on PATH inside Rex terminals; elsewhere use the app's copy.
+# Rex's CLI: on PATH on Linux and inside Rex terminals; elsewhere use the Mac app's copy.
 REX=$(command -v rex 2>/dev/null || true)
 [[ -n "$REX" ]] || REX="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 if [[ -x "$REX" ]]; then
-  run "$REX" skill setup >/dev/null && echo "  ok      rex skill setup (Rex's skill and agent hooks)"
+  if (( DRY )); then echo "  would: $REX skill setup"
+  else "$REX" skill setup >/dev/null && echo "  ok      rex skill setup (Rex's skill and agent hooks)"; fi
   if (( ! DRY )); then
     if REX_CONFIG="$HOME/.config/rex/init.lua" "$REX" config check >/dev/null; then
       echo "  ok      rex config check"

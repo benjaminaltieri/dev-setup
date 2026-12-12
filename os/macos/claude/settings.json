@@ -1,0 +1,7 @@
+{
+  "enableArtifact": false,
+  "voiceEnabled": true,
+  "enabledPlugins": {
+    "playwright@claude-plugins-official": true
+  }
+}

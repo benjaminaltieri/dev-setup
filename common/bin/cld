@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# cld family: start or resume Claude Code sessions by name, or from a prompt file.
+#
+# One script, installed under several names (symlinks in ~/.local/bin); the name
+# it is called by picks the mode. It is an executable, not a shell function, so
+# it works the same from bash, zsh, or a line typed into a Rex pane by an agent.
+#
+#   cld                 claude
+#   cldcon              claude --continue
+#   cldres              claude --resume            (picker)
+#   cldfork             claude --fork-session --resume
+#   clds <name>         resume the session titled <name>, or start it
+#   cldp <file>         same, but the title comes from the prompt file's name and
+#                       a new session opens by @-tagging that file
+#   cldn / cldo / cldf  cldp on sonnet / opus / fable
+#
+# None pass a permission flag: permissions.defaultMode in ~/.claude/settings.json
+# decides. Nothing here keeps state. Claude Code stores the name (the session
+# "title") and resolves it per project (keyed on the working directory), so the
+# only decision made here is resume-vs-create.
+#
+# Written for bash 3.2 (macOS /bin/bash) as well as current bash: no
+# associative arrays, no ${var,,}, no mapfile.
+set -u
+
+me="$(basename "$0")"
+say() { printf '%s\n' "$*" >&2; }
+
+# --- does Claude Code know this session title, in this project? ---------------
+# `claude -p '' --resume <title>` resolves the title and then rejects the empty
+# prompt: a lookup with no API turn. The two failures are distinguishable:
+#   unknown title -> "does not match any session title"
+#   known title   -> complains about the empty prompt instead
+# This reads an error string, which may change between releases, so only that
+# exact phrase means "unknown". Anything else is treated as "probably exists",
+# which degrades to plain `--resume` (at worst the picker opens) instead of
+# silently starting a duplicate session.
+title_exists() {
+  local out
+  out="$(claude -p '' --resume "$1" </dev/null 2>&1)"
+  case "$out" in *"does not match any session title"*) return 1 ;; esac
+  return 0
+}
+
+# --- prompt file path -> session title ---------------------------------------
+# Drops the directory, the extension, and a leading ordinal such as "01-",
+# "07_" or "23.". The ordinal is capped at three digits so that a four-digit
+# year survives: 2026-planning.md stays 2026-planning.
+title_from_path() {
+  local base="${1##*/}"
+  base="${base%.*}"
+  if [[ "$base" =~ ^[0-9]{1,3}[-_.](.+)$ ]]; then
+    base="${BASH_REMATCH[1]}"
+  fi
+  base="${base%[-_.]}"
+  printf '%s\n' "$base"
+}
+
+# --- prefix a title with a workstream name -----------------------------------
+#   01-fix-login-redirect.md  -P website  ->  website-fix-login-redirect
+# A trailing separator on the prefix is trimmed so it cannot double up.
+apply_prefix() {
+  local prefix="$1" title="$2"
+  if [[ -z "$prefix" ]]; then printf '%s\n' "$title"; return; fi
+  prefix="${prefix%[-_.]}"
+  printf '%s\n' "${prefix}-${title}"
+}
+
+# --- Rex: label the pane with the session title ------------------------------
+# Shows on the tab, in the session tree and in agent-status, and survives a Rex
+# restart. Rex resumes Claude by itself.
+rex_label() {
+  [[ -n "${REX_BLOCK:-}" ]] || return 0
+  command -v rex >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 0
+  rex api call -s "$REX_BLOCK" session.set_block_label \
+    "$(jq -nc --arg b "$REX_BLOCK" --arg l "$1" '{block_id: $b, label: $l}')" >/dev/null 2>&1
+  return 0
+}
+
+new_uuid() {
+  if command -v uuidgen >/dev/null 2>&1; then uuidgen | tr 'A-Z' 'a-z'
+  else cat /proc/sys/kernel/random/uuid; fi
+}
+
+# launch <title> <model|""> <kickoff|""> <force_new 0|1> [claude args...]
+launch() {
+  local title="$1" model="$2" kickoff="$3" force_new="$4"
+  shift 4
+  local margs=()
+  [[ -n "$model" ]] && margs=(--model "$model")
+
+  if [[ "$force_new" == 1 ]] || ! title_exists "$title"; then
+    # Choosing the id up front means the session is known before the first prompt.
+    local sid; sid="$(new_uuid)"
+    rex_label "$title"
+    if [[ -n "$kickoff" ]]; then
+      say "$me: starting '$title'${model:+ on $model} with $kickoff"
+      exec claude --session-id "$sid" -n "$title" ${margs[@]+"${margs[@]}"} "$@" "$kickoff"
+    fi
+    say "$me: starting '$title'${model:+ on $model}"
+    exec claude --session-id "$sid" -n "$title" ${margs[@]+"${margs[@]}"} "$@"
+  fi
+
+  # Resume: the prompt is deliberately NOT resent; reopening should not cost a turn.
+  rex_label "$title"
+  say "$me: resuming '$title'${model:+ on $model}"
+  exec claude --resume "$title" ${margs[@]+"${margs[@]}"} "$@"
+}
+
+# --- clds: session by name ---------------------------------------------------
+clds() {
+  local force_new=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -n|--new) force_new=1; shift ;;
+      -h|--help)
+        cat <<EOF
+usage: clds <name> [claude args...]
+         resume the session titled <name>, or start it if there is none
+       clds -n <name>      always start a new session
+
+see also: cldp (title from a prompt file), cld, cldcon, cldres, cldfork
+EOF
+        exit 0 ;;
+      --) shift; break ;;
+      *)  break ;;
+    esac
+  done
+  if [[ $# -eq 0 || -z "$1" ]]; then say "clds: usage: clds <name>"; exit 2; fi
+  local name="$1"; shift
+  launch "$name" "" "" "$force_new" "$@"
+}
+
+# --- cldp and friends: title and kickoff from a prompt file ------------------
+prompt_session() {
+  local model="$1"; shift
+  local force_new=0 prefix="" title_override=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -n|--new) force_new=1; shift ;;
+      -P|--prefix)
+        [[ $# -ge 2 ]] || { say "$me: --prefix needs a value"; exit 2; }
+        prefix="$2"; shift 2 ;;
+      -t|--title)
+        [[ $# -ge 2 && -n "$2" ]] || { say "$me: --title needs a value"; exit 2; }
+        title_override="$2"; shift 2 ;;
+      -h|--help)
+        cat <<EOF
+usage: $me <prompt-file> [claude args...]
+         title  = file name, minus directory, extension and a leading ordinal
+         kickoff= a new session opens with '@<the path you gave>'
+       $me -P <prefix> <prompt-file>
+         prefix the title with a workstream name, so
+         01-fix-login-redirect.md -P website -> website-fix-login-redirect
+       $me -t <title> <prompt-file>
+         set the title outright (a prefix still applies on top)
+       $me -n <prompt-file>   always start a new session
+
+  cldp  default model     cldo  opus
+  cldn  sonnet            cldf  fable
+EOF
+        exit 0 ;;
+      --) shift; break ;;
+      *)  break ;;
+    esac
+  done
+
+  if [[ $# -eq 0 || -z "$1" ]]; then say "$me: usage: $me <prompt-file> [claude args...]"; exit 2; fi
+  local pfile="$1"; shift
+  [[ -f "$pfile" ]] || { say "$me: not a file: $pfile"; exit 2; }
+  case "$prefix" in
+    */*|*[[:space:]]*) say "$me: invalid prefix: $prefix"; exit 2 ;;
+  esac
+
+  local title="$title_override"
+  if [[ -z "$title" ]]; then
+    title="$(title_from_path "$pfile")"
+    [[ -n "$title" ]] || { say "$me: could not derive a title from: $pfile"; exit 2; }
+  fi
+  title="$(apply_prefix "$prefix" "$title")"
+
+  # @-mentions are whitespace delimited, so a path with spaces would be cut short.
+  case "$pfile" in
+    *[[:space:]]*) say "$me: warning: path contains whitespace; the @mention may not resolve" ;;
+  esac
+
+  launch "$title" "$model" "@$pfile" "$force_new" "$@"
+}
+
+case "$me" in
+  cld)     exec claude "$@" ;;
+  cldcon)  exec claude --continue "$@" ;;
+  cldres)  exec claude --resume "$@" ;;
+  cldfork) exec claude --fork-session --resume "$@" ;;
+  clds)    clds "$@" ;;
+  cldp)    prompt_session ""     "$@" ;;
+  cldn)    prompt_session sonnet "$@" ;;
+  cldo)    prompt_session opus   "$@" ;;
+  cldf)    prompt_session fable  "$@" ;;
+  *) say "cld: unknown name '$me' (link this script as cld, cldcon, cldres, cldfork, clds, cldp, cldn, cldo or cldf)"; exit 2 ;;
+esac

@@ -4,6 +4,7 @@
 
 # Kubernetes aliases
 alias ktl=kubectl
+alias kctl=kubectl
 alias ktx=kubectx
 
 # Google Cloud aliases
@@ -52,12 +53,9 @@ alias clodfork="claude --dangerously-skip-permissions --fork-session --resume"
 alias clad="claude --enable-auto-mode"
 alias cladcon="claude --enable-auto-mode --continue"
 alias cladres="claude --enable-auto-mode --resume"
-# cld*: no explicit permission flag, so permissions.defaultMode in
-# ~/.claude/settings.json decides (currently "auto").
-alias cld="claude"
-alias cldcon="claude --continue"
-alias cldres="claude --resume"
-alias cldfork="claude --fork-session --resume"
+# cld, cldcon, cldres, cldfork, clds, cldp, cldn, cldo, cldf are executables
+# (common/bin/cld, linked into ~/.local/bin), not aliases, so they work from any
+# shell and when an agent types them into a Rex pane.
 
 # Codex through codex-rex (dev-setup/common/rex/bin), so a Codex pane in Rex can
 # always be resumed after a Rex restart. Outside Rex it is plain codex.

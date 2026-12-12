@@ -47,6 +47,7 @@ setopt HIST_IGNORE_DUPS          # Ignore duplicate commands
 setopt HIST_IGNORE_SPACE         # Ignore commands starting with space
 setopt INC_APPEND_HISTORY        # Add commands immediately
 
-# Named, resumable Claude Code sessions (clds, cldp), with tab completion.
-# Sourced last so compinit has already run.
-[[ -f "$DEV_SETUP_DIR/os/macos/legacy/tmux-sessions/shell/cld.zsh" ]] && source "$DEV_SETUP_DIR/os/macos/legacy/tmux-sessions/shell/cld.zsh"
+# cld, clds, cldp, ... are executables in ~/.local/bin (dev-setup common/bin/cld).
+# cldp and its model variants take a prompt file, so complete file paths.
+# Last, so compinit has already run.
+(( $+functions[compdef] )) && compdef _files cldp cldn cldo cldf

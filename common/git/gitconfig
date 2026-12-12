@@ -1,6 +1,7 @@
-# Git configuration for Benjamin Altieri
-# NOTE: On Apple Silicon (M4), update credential helper paths from
-#       /usr/local/bin/gh to /opt/homebrew/bin/gh
+# Git configuration shared by every machine (dev-setup common/git/gitconfig).
+# Copied to ~/.gitconfig by setup; edit it here. OS-specific settings come from
+# ~/.gitconfig.os (os/<os>/gitconfig), included at the end so they win.
+# The gh credential helper lines are added by `gh auth setup-git` during setup.
 [user]
     name = Benjamin Altieri
     email = benaltieri@gmail.com
@@ -26,7 +27,6 @@
     com = "!f(){ git checkout $(git defaultbranch); }; f"
     comp = "!f(){ git checkout $(git defaultbranch); git pull; }; f"
     cop = "!f(){ git checkout $1; git pull; }; f"
-    copp = "!f(){ git checkout pre-production; git pull; }; f"
     conflicts = "!$EDITOR $(git diff --name-only --diff-filter=U)"
     cor = "!f(){ git checkout ${1}-release; }; f"
     corp = "!f(){ git checkout ${1}-release; git pull; }; f"
@@ -36,6 +36,7 @@
     empty = "commit --allow-empty"
     f = "push --force-with-lease"
     fix = "commit --amend -v"
+    hub-clone = "!f(){ gh repo clone \"$1\" \"$HOME/github.com/$1\"; }; f"
     logs = "log --color --graph --pretty=format:'%Cred%h%Creset -%C(yellow)%d%Creset %s %Cgreen(%cr) %C(bold blue)<%an>%Creset' --abbrev-commit --"
     m = "merge --ff-only"
     mm = "merge --ff-only -"
@@ -73,9 +74,5 @@
     prune = true
 [pull]
     ff = only
-[credential "https://github.com"]
-    helper =
-    helper = !/usr/local/bin/gh auth git-credential
-[credential "https://gist.github.com"]
-    helper =
-    helper = !/usr/local/bin/gh auth git-credential
+[include]
+    path = ~/.gitconfig.os

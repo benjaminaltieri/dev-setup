@@ -37,6 +37,7 @@ claims=${CODEX_RESUME_REPORT_CLAIMS:-$HOME/.cache/codex-resume-report.claims}
 tty_of() { ps -o tty= -p "$1" 2>/dev/null | tr -d ' '; }
 token_of() { ps eww -p "$1" 2>/dev/null | tr ' ' '\n' | sed -n 's/^OSC7577_TOKEN=//p'; }
 # Seconds since a process started. macOS ps has no `etimes`, only `etime`
+# (Linux has both; etime works on each)
 # as [[dd-]hh:]mm:ss.
 age_of() {
   ps -o etime= -p "$1" 2>/dev/null | awk '{
@@ -49,7 +50,9 @@ age_of() {
 uuid_re='[0-9a-fA-F]\{8\}-[0-9a-fA-F]\{4\}-[0-9a-fA-F]\{4\}-[0-9a-fA-F]\{4\}-[0-9a-fA-F]\{12\}'
 thread_in() { printf '%s' "$1" | grep -o "resume $uuid_re" | head -1 | cut -d' ' -f2; }
 env_of() { ps eww -p "$1" 2>/dev/null | tr ' ' '\n' | sed -n "s/^$2=//p" | head -1; }
-rexbin="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+rexbin=$(command -v rex 2>/dev/null || true)
+[ -n "$rexbin" ] || { [ -n "${REX_BIN_DIR:-}" ] && rexbin="$REX_BIN_DIR/rex"; }
+[ -n "$rexbin" ] || rexbin="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 # When the pane's Rex status last changed (ISO time, sorts as text), or "0".
 status_at() {
   blk=$(env_of "$1" REX_BLOCK)
@@ -65,7 +68,7 @@ if [ -z "$pid" ]; then
     case "$comm" in *codex) pid=$p; break ;; esac
     p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
   done
-  case "$(tty_of "${pid:-0}")" in ''|'??') pid="" ;; esac
+  case "$(tty_of "${pid:-0}")" in ''|'?'|'??') pid="" ;; esac
 fi
 if [ -z "$pid" ]; then
   # TUI candidates: codex processes on a terminal, in this directory.
@@ -76,7 +79,7 @@ if [ -z "$pid" ]; then
   #  * the newest process breaks a tie.
   exact="" best="" best_key=""
   for c in $(pgrep -x codex 2>/dev/null); do
-    case "$(tty_of "$c")" in ''|'??') continue ;; esac
+    case "$(tty_of "$c")" in ''|'?'|'??') continue ;; esac
     named=$(thread_in "$(ps -o args= -p "$c" 2>/dev/null)")
     [ -n "$named" ] || named=$(thread_in "$(ps -o args= -p "$(ps -o ppid= -p "$c" | tr -d ' ')" 2>/dev/null)")
     if [ -n "$named" ]; then
@@ -101,7 +104,7 @@ case "$parent_args" in *codex-rex*) note "sid=$sid pid=$pid: claimed for codex-r
 token=$(token_of "$pid")
 [ -n "$token" ] || { note "sid=$sid pid=$pid: no OSC7577_TOKEN (not in Rex?)"; exit 0; }
 tty=$(tty_of "$pid")
-case "$tty" in ''|'??') note "sid=$sid pid=$pid: no tty"; exit 0 ;; esac
+case "$tty" in ''|'?'|'??') note "sid=$sid pid=$pid: no tty"; exit 0 ;; esac
 b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
 argv="$(b64 "$argv0"),$(b64 resume),$(b64 "$sid")"
 body="pid=$pid:time=$(date +%s):argv=$argv"

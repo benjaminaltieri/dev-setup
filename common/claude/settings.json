@@ -23,21 +23,17 @@
       "Bash(gh run view:*)",
       "Bash(gh run watch:*)",
       "Bash(gh search:*)",
-      "Bash(poetry run pytest:*)",
-      "Bash(poetry --version:*)",
       "Bash(pytest:*)",
       "Bash(uv run pytest:*)"
     ],
     "defaultMode": "auto"
   },
   "model": "opus",
-  "enableArtifact": false,
   "enabledPlugins": {
     "example-skills@anthropic-agent-skills": true,
     "pyright-lsp@claude-plugins-official": true,
     "claude-md-management@claude-plugins-official": true,
     "rust-analyzer-lsp@claude-plugins-official": true,
-    "playwright@claude-plugins-official": true,
     "session-color@dev-setup": true
   },
   "alwaysThinkingEnabled": true,
@@ -53,6 +49,5 @@
   "autoCompactEnabled": true,
   "idleCompaction": false,
   "agentPushNotifEnabled": true,
-  "skipAutoPermissionPrompt": true,
-  "voiceEnabled": true
+  "skipAutoPermissionPrompt": true
 }

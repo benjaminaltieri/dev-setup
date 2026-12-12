@@ -1,6 +1,6 @@
 ---
 name: agent-spawn
-description: Hand work to another coding agent (Claude Code or Codex) in its own Rex pane, then watch it and message it. Use when running inside Rex ($REX_BLOCK is set) and you have written a prompt file for a separate worker, reviewer or helper session; when a coordinator needs the live state of its workers (working, blocked on a question, done); or when you need to send a message to a Codex session or any non-Claude agent. Builds on the `rex` skill. In tmux (no $REX_BLOCK) use cld-spawn / cdx-spawn instead.
+description: Hand work to another coding agent (Claude Code or Codex) in its own Rex pane, then watch it and message it. Use when running inside Rex ($REX_BLOCK is set) and you have written a prompt file for a separate worker, reviewer or helper session; when a coordinator needs the live state of its workers (working, blocked on a question, done); or when you need to send a message to a Codex session or any non-Claude agent. Builds on the `rex` skill.
 ---
 
 # agent-spawn
@@ -11,11 +11,11 @@ Hand work to a separate agent session that Ben can see, switch to and drive hims
 - **Restore:** the Rex server keeps sessions, layout, labels and scrollback, and resumes Claude (Rex's hook) and Codex (the `codex-rex` wrapper) after a restart. Nothing to snapshot.
 - **Targets:** every pane has a stable block ID (`$REX_BLOCK` is yours). Commands take it explicitly, so nothing lands in the wrong pane.
 
-This skill is the conventions on top. Load the `rex` skill for the CLI itself (`rex split`, `rex send`, `rex capture`, `rex events`). If `rex` is not on PATH (for example in a tmux pane), use `"$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"`.
+This skill is the conventions on top. Load the `rex` skill for the CLI itself (`rex split`, `rex send`, `rex capture`, `rex events`). `rex` is on PATH on Linux and inside Rex panes; on a Mac outside Rex, use `"$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"`.
 
 ## Are you in Rex?
 
-`$REX_BLOCK` set (and `TERM_PROGRAM=rex`) means yes: use this skill. Otherwise you are in tmux or a plain terminal: use `cld-spawn` / `cdx-spawn` as `~/.claude/CLAUDE.md` describes.
+`$REX_BLOCK` set (and `TERM_PROGRAM=rex`) means yes: use this skill. Otherwise you are in a plain terminal with no pane to split: say so, and offer to start the work in a new Rex session (`rex new <label> -c "$dir"`) that Ben can open.
 
 ## Spawn a Claude worker
 
@@ -29,7 +29,7 @@ rex send -b "$new" "cldp -P <workstream> <prompt-file> --model opus --effort hig
 rex send-key -b "$new" enter
 ```
 
-- **`cldp`** derives the title from the file name (directory, extension and a leading ordinal dropped), prefixes it with `-P`, opens the session with `@file`, resumes instead of starting over if that title already exists, and **labels the pane with the title** in Rex. `-t <title>` sets it outright. Files whose names differ only by ordinal (`01-plan.md`, `02-plan.md`) collide: give each its own `-t`.
+- **`cldp`** (an executable from dev-setup `common/bin/cld`, so it works whatever the pane's shell is) derives the title from the file name (directory, extension and a leading ordinal dropped), prefixes it with `-P`, opens the session with `@file`, resumes instead of starting over if that title already exists, and **labels the pane with the title** in Rex. `-t <title>` sets it outright. Files whose names differ only by ordinal (`01-plan.md`, `02-plan.md`) collide: give each its own `-t`.
 - **Model and effort: always pin them** (`--model opus --effort high` unless the task calls for less, such as `--model sonnet` for a long mechanical pass). Unpinned values follow whatever was last chosen in some session.
 - **`CC_SESSION_COLOR=on`** turns on the session-color mod: the worker starts yellow and its prompt color follows its stage. Never run `/color` in a spawned session by hand.
 - **Reviewers and coordinators keep the default color:** leave out `--env CC_SESSION_COLOR=on` for an automated review session.
