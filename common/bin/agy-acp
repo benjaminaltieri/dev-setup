@@ -1,0 +1,232 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["click"]
+# ///
+"""agy-acp: run one turn of the Antigravity CLI over ACP, and decide its permission requests.
+
+`agy acp` serves the Agent Client Protocol on stdio: newline-delimited JSON-RPC
+in which the client starts or resumes a session, sends a prompt, receives the
+reply and every tool call as structured events, and is ASKED before each
+command or edit that needs approval. This script is that client, for one turn.
+
+Why use it instead of a pane (agyp) or print mode (agy -p):
+  * no terminal to scrape: the reply, the tool calls and the stop reason come
+    back as data (--json);
+  * permission requests are answered here, by rule, per request, with the exact
+    command in hand. Print mode can only deny what it may not run; a pane stops
+    on a dialog that a person has to answer.
+
+A session is an ordinary agy conversation. --session continues one (from here,
+from `agy -p`, or from a pane), and `agy-rex resume <id>` opens it in a pane
+later. Nothing shows in a terminal while a turn runs here.
+
+Permission policy, first match wins:
+  1. --allow REGEX        matched against the request's title (for a shell
+                          command that is the command line)
+  2. --settings FILE      its permissions.allow "command(<prefix>)" rules, for
+                          simple commands only (no ; | & $ ` < > or brackets)
+  3. --on-ask             deny (default), allow, or ask
+With --on-ask ask the request is written to --ask-dir as <n>.request.json and
+the turn waits for <n>.answer to hold "allow" or "deny" (--ask-timeout, then
+deny): a coordinator runs this in the background and answers the files.
+
+All of that only matters when agy asks. With --dangerously-skip-permissions
+(passed on to `agy acp`), or where agy's settings.json has toolPermission
+"always-proceed", it approves everything itself and no request arrives.
+
+Exit: 0 the turn ended normally; 2 it ended but a request was denied (the
+reply may be partial); 3 another stop reason (cancelled, refusal, max_tokens);
+1 agy acp failed or timed out.
+"""
+import json
+import queue
+import re
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import click
+
+SHELL_META = re.compile(r"[;&|$`<>(){}\n\\]")
+
+
+class Acp:
+    """A minimal ACP client: requests out, the agent's requests and notifications in."""
+
+    def __init__(self, cwd: str, extra: list[str]):
+        self.proc = subprocess.Popen(
+            ["agy", "acp", *extra], cwd=cwd, text=True, bufsize=1,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        )
+        self.inbox: queue.Queue[str | None] = queue.Queue()
+        threading.Thread(target=self._read, daemon=True).start()
+        self.next_id = 0
+
+    def _read(self) -> None:
+        for line in self.proc.stdout:  # type: ignore[union-attr]
+            self.inbox.put(line)
+        self.inbox.put(None)
+
+    def send(self, obj: dict) -> None:
+        self.proc.stdin.write(json.dumps(obj) + "\n")  # type: ignore[union-attr]
+        self.proc.stdin.flush()  # type: ignore[union-attr]
+
+    def call(self, method: str, params: dict, timeout: float, on_event=None) -> dict:
+        """Send a request and serve whatever the agent sends until its answer arrives."""
+        self.next_id += 1
+        mine = self.next_id
+        self.send({"jsonrpc": "2.0", "id": mine, "method": method, "params": params})
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                line = self.inbox.get(timeout=1)
+            except queue.Empty:
+                continue
+            if line is None:
+                raise click.ClickException(f"agy acp exited during {method}")
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if "method" not in msg:
+                if msg.get("id") != mine:
+                    continue
+                if "error" in msg:
+                    err = msg["error"]
+                    raise click.ClickException(f"{method}: {err.get('message', err)}")
+                return msg.get("result") or {}
+            answer = on_event(msg) if on_event else None
+            if "id" in msg:  # a request from the agent always gets an answer
+                self.send({"jsonrpc": "2.0", "id": msg["id"], **(
+                    answer or {"error": {"code": -32601, "message": "not supported by agy-acp"}})})
+        raise click.ClickException(f"{method}: no answer within {int(timeout)}s")
+
+    def close(self) -> None:
+        try:
+            self.proc.stdin.close()  # type: ignore[union-attr]
+            self.proc.wait(timeout=5)
+        except Exception:
+            self.proc.kill()
+
+
+def command_prefixes(settings: str | None) -> list[str]:
+    if not settings:
+        return []
+    rules = json.loads(Path(settings).expanduser().read_text()).get("permissions", {}).get("allow", [])
+    found = [re.fullmatch(r"command\((.+)\)", r) for r in rules]
+    return [m.group(1) for m in found if m and not m.group(1).startswith("regex:") and m.group(1) != "*"]
+
+
+@click.command(context_settings={"help_option_names": ["-h", "--help"]}, help=__doc__.split("\n\n")[0])
+@click.argument("prompt")
+@click.option("-C", "--cwd", default=".", type=click.Path(exists=True, file_okay=False), help="Workspace directory.")
+@click.option("--session", help="Continue this conversation id instead of starting one.")
+@click.option("--model", help="Model slug, as `agy models` lists them.")
+@click.option("--mode", type=click.Choice(["default", "accept-edits", "auto", "plan"]), help="Execution mode.")
+@click.option("--dangerously-skip-permissions", "skip", is_flag=True, help="Have agy approve everything itself; nothing is asked.")
+@click.option("--allow", multiple=True, metavar="REGEX", help="Approve requests whose title matches (repeatable).")
+@click.option("--settings", type=click.Path(exists=True, dir_okay=False), help="Approve by this file's command(...) allow rules.")
+@click.option("--on-ask", type=click.Choice(["deny", "allow", "ask"]), default="deny", show_default=True, help="Any other request.")
+@click.option("--ask-dir", type=click.Path(file_okay=False), help="Where --on-ask ask writes requests and reads answers.")
+@click.option("--ask-timeout", default=600, show_default=True, help="Seconds to wait for an answer, then deny.")
+@click.option("--timeout", default=1800, show_default=True, help="Seconds allowed for the turn.")
+@click.option("--json", "as_json", is_flag=True, help="Print one JSON object instead of the reply text.")
+@click.option("--agy-arg", multiple=True, metavar="ARG", help="Extra argument for `agy acp` (repeatable), e.g. --sandbox.")
+def main(prompt, cwd, session, model, mode, skip, allow, settings, on_ask, ask_dir, ask_timeout, timeout, as_json, agy_arg):
+    """PROMPT is the text to send, or @FILE to send a file's contents."""
+    if on_ask == "ask" and not ask_dir:
+        raise click.UsageError("--on-ask ask needs --ask-dir")
+    if prompt.startswith("@"):
+        prompt = Path(prompt[1:]).expanduser().read_text()
+    cwd = str(Path(cwd).resolve())
+    patterns = [re.compile(p) for p in allow]
+    prefixes = command_prefixes(settings)
+    text: list[str] = []
+    tools: dict[str, dict] = {}
+    decisions: list[dict] = []
+    asked = 0
+
+    def decide(title: str, kind: str) -> tuple[str, str]:
+        nonlocal asked
+        if any(p.search(title) for p in patterns):
+            return "allow", "--allow"
+        if kind == "execute" and not SHELL_META.search(title):
+            if any(title == p or title.startswith(p + " ") for p in prefixes):
+                return "allow", "--settings"
+        if on_ask != "ask":
+            return on_ask, "--on-ask"
+        asked += 1
+        box = Path(ask_dir)
+        box.mkdir(parents=True, exist_ok=True)
+        request, answer = box / f"{asked}.request.json", box / f"{asked}.answer"
+        request.write_text(json.dumps({"title": title, "kind": kind, "answer_file": str(answer)}) + "\n")
+        click.echo(f"agy-acp: waiting for {answer} (allow|deny): {title}", err=True)
+        deadline = time.monotonic() + ask_timeout
+        while time.monotonic() < deadline:
+            if answer.exists():
+                word = answer.read_text().strip().lower()
+                if word in ("allow", "deny"):
+                    return word, "asked"
+            time.sleep(1)
+        return "deny", "ask timed out"
+
+    def on_event(msg: dict) -> dict | None:
+        params = msg.get("params", {})
+        if msg["method"] == "session/update":
+            update = params.get("update", {})
+            kind = update.get("sessionUpdate")
+            if kind == "agent_message_chunk":
+                text.append(update.get("content", {}).get("text", ""))
+            elif kind in ("tool_call", "tool_call_update"):
+                tools.setdefault(update["toolCallId"], {}).update(
+                    {k: update[k] for k in ("title", "kind", "status") if k in update})
+            return None
+        if msg["method"] == "session/request_permission":
+            call = params.get("toolCall", {})
+            title, kind = call.get("title", ""), call.get("kind", "")
+            verdict, why = decide(title, kind)
+            want = "allow_once" if verdict == "allow" else "reject_once"
+            option = next((o for o in params.get("options", []) if o.get("kind") == want), None)
+            decisions.append({"title": title, "kind": kind, "decision": verdict, "by": why})
+            click.echo(f"agy-acp: {verdict} ({why}): {title}", err=True)
+            if option is None:  # no such choice offered: cancelling is the only safe answer
+                return {"result": {"outcome": {"outcome": "cancelled"}}}
+            return {"result": {"outcome": {"outcome": "selected", "optionId": option["optionId"]}}}
+        return None
+
+    acp = Acp(cwd, (["--dangerously-skip-permissions"] if skip else []) + list(agy_arg))
+    try:
+        acp.call("initialize", {"protocolVersion": 1, "clientCapabilities": {},
+                                "clientInfo": {"name": "agy-acp", "version": "1"}}, 60)
+        if session:
+            acp.call("session/resume", {"sessionId": session, "cwd": cwd, "mcpServers": []}, 60, on_event)
+        else:
+            session = acp.call("session/new", {"cwd": cwd, "mcpServers": []}, 60, on_event)["sessionId"]
+        if model:
+            acp.call("session/set_model", {"sessionId": session, "modelId": model}, 60, on_event)
+        if mode:
+            acp.call("session/set_mode", {"sessionId": session, "modeId": mode}, 60, on_event)
+        text.clear()
+        result = acp.call("session/prompt", {"sessionId": session, "prompt": [{"type": "text", "text": prompt}]},
+                          timeout, on_event)
+    finally:
+        acp.close()
+
+    stop = result.get("stopReason", "")
+    denied = [d for d in decisions if d["decision"] != "allow"]
+    reply = "".join(text)
+    if as_json:
+        click.echo(json.dumps({"session_id": session, "stop_reason": stop, "response": reply,
+                               "tool_calls": list(tools.values()), "permissions": decisions,
+                               "usage": result.get("usage")}))
+    else:
+        click.echo(reply)
+        click.echo(f"agy-acp: session {session}, {stop}, {len(tools)} tool calls, {len(denied)} denied", err=True)
+    sys.exit(3 if stop != "end_turn" else 2 if denied else 0)
+
+
+if __name__ == "__main__":
+    main()

@@ -53,7 +53,7 @@ alias clodfork="claude --dangerously-skip-permissions --fork-session --resume"
 alias clad="claude --enable-auto-mode"
 alias cladcon="claude --enable-auto-mode --continue"
 alias cladres="claude --enable-auto-mode --resume"
-# cld, cldcon, cldres, cldfork, clds, cldp, cldn, cldo, cldf are executables
+# cld, cldcon, cldres, cldfork, clds, cldp, cldn, cldo, cldf, agys, agyp are executables
 # (common/bin/cld, linked into ~/.local/bin), not aliases, so they work from any
 # shell and when an agent types them into a Rex pane.
 
@@ -62,4 +62,11 @@ alias cladres="claude --enable-auto-mode --resume"
 # `command codex` or `\codex` bypasses it.
 if command -v codex-rex >/dev/null 2>&1; then
   alias codex="codex-rex"
+fi
+
+# The Antigravity CLI through agy-rex, for the same reason. agy-rex passes
+# subcommands, -p and anything else that is not a session straight through.
+# `command agy` or `\agy` bypasses it.
+if command -v agy-rex >/dev/null 2>&1 && command -v agy >/dev/null 2>&1; then
+  alias agy="agy-rex"
 fi

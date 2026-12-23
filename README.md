@@ -31,10 +31,17 @@ Everything is idempotent. Edit files here, then re-run; installed copies are ove
 
 ## Agent harness (Rex)
 `common/rex/install.sh` links `common/rex/init.lua` to `~/.config/rex/init.lua` (the `codex_rex`
-resume rule; it loads `keys.lua` beside it if present, which only the Mac has:
-`os/macos/rex/keys.lua`), installs `agent-status`, `agent-msg`, `codex-rex` and
-`codex-resume-report`, registers the Codex SessionStart hook, and links the `agent-spawn` skill
-for Claude Code and Codex. `common/bin/cld` provides `cld`, `cldp`, `clds` and friends for any shell;
-its tests are `common/bin/test/cld.sh`.
+and `agy_rex` resume rules; it loads `keys.lua` beside it if present, which only the Mac has:
+`os/macos/rex/keys.lua`), installs `agent-status`, `agent-msg`, `codex-rex`,
+`codex-resume-report`, `agy-rex` and `agy-reply`, registers the Codex SessionStart hook, and links
+the `agent-spawn` skill for Claude Code, Codex and agy. `common/bin/cld` provides `cld`, `cldp`,
+`clds` and friends for any shell, plus `agys` and `agyp` for the Antigravity CLI; its tests are
+`common/bin/test/cld.sh`.
+
+The common layer installs the Antigravity CLI (`agy`) beside Claude Code and Codex; run `agy`
+once to sign in. Rex shows its state without help, but cannot resume it: `agy-rex` wraps it for
+that, and its tests are `common/rex/test/agy-rex.sh`. `common/bin/agy-acp` runs one agy turn over
+ACP with no pane. On Linux, `os/linux/install.sh` sets agy's `toolPermission` to
+`always-proceed` where its sandbox cannot run, as it sets Codex's `sandbox_mode`.
 
 See `os/linux/README.md`, `os/macos/README.md` and `roles/headless/README.md` for each layer.

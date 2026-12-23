@@ -112,6 +112,22 @@ if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1
     fi
 fi
 
+# --- Antigravity CLI: no permission prompts where its sandbox cannot run ----------
+# Same cause, same answer. agy's Auto mode needs the terminal sandbox, which needs user
+# namespaces; without it agy falls back to asking before every command and file write,
+# and a spawned or print-mode session just stops there. toolPermission "always-proceed"
+# is what --dangerously-skip-permissions sets, saved as the default so it also holds for
+# plain `agy`, `agy -p` and `agy acp`. An existing toolPermission is left alone, and so
+# is every other key (agy keeps its own settings in this file).
+AGY_CFG="$HOME/.gemini/antigravity-cli/settings.json"
+if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ] && command -v jq >/dev/null 2>&1; then
+    mkdir -p "$(dirname "$AGY_CFG")"; [ -s "$AGY_CFG" ] || echo '{}' > "$AGY_CFG"
+    if jq -e 'has("toolPermission") | not' "$AGY_CFG" >/dev/null 2>&1; then
+        jq '. + {toolPermission: "always-proceed"}' "$AGY_CFG" > "$AGY_CFG.tmp" && mv "$AGY_CFG.tmp" "$AGY_CFG"
+        chmod 600 "$AGY_CFG"
+    fi
+fi
+
 # --- gh: SSH for git operations (the common layer installs ~/.gitconfig) -------
 gh auth status >/dev/null 2>&1 && gh config set git_protocol ssh
 

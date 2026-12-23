@@ -1,0 +1,165 @@
+#!/bin/sh
+# agy-rex: start or resume the Antigravity CLI (agy) so that Rex can always
+# bring it back.
+#
+#   agy-rex resume <conversation-uuid> [agy flags]   resume; registered at once
+#   agy-rex [agy args]                               new session; registered as
+#                                                    soon as agy has a conversation
+#
+# Program Resume Protocol (OSC 7577), like codex-rex. agy reports its status
+# to Rex by itself (OSC 7501) but never says how to resume it, and Rex has no
+# built-in rule for it, so without this an agy pane comes back from a Rex
+# restart as a plain shell. The wrapper stays alive as agy's parent and reports
+# "agy-rex resume <uuid> [flags]" for its own pid, so Rex's restart runs this
+# wrapper again, which registers again before agy even draws. Needs the
+# init.lua trust rule `agy_rex`.
+#
+# No hook is needed (unlike Codex). A standalone agy holds a lock file open for
+# the conversation on screen, <data>/presence/<uuid>.lock, from its first
+# prompt (a new session has no conversation before that) or from launch (a
+# resumed one). A background watcher reads that off agy's open files and
+# reports, and reports again when /resume, /clear or /fork moves the pane to
+# another conversation.
+#
+# Standalone sessions only, which is agy's default. Attached to the shared
+# server (--server, or the sharedServer setting) the daemon holds the lock, not
+# the pane's agy, so nothing is registered and the pane restores as a shell;
+# the server keeps the conversation running, and `agy --server -c` or
+# `agy agentview` attaches to it again.
+#
+# The flags that shape a session (model, effort, mode, agent, settings,
+# add-dir, sandbox, permissions) are carried into the resume command. The
+# opening prompt (-i) never is, so a restart cannot send it twice.
+#
+# AGY_REX_TITLE (set by agys / agyp, dev-setup common/bin/cld) names the
+# session: each conversation the pane reaches is appended to the titles file as
+# "title<TAB>uuid<TAB>directory", which is how agys finds it again.
+#
+# A plain pass-through to agy when not on a terminal, when there is neither Rex
+# to report to nor a title to record, and for anything that is not an
+# interactive session (subcommands, -p, --help, --hub).
+set -u
+
+is_uuid() { printf '%s' "$1" | grep -Eqi '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'; }
+data=${AGY_REX_DATA:-$HOME/.gemini/antigravity-cli}
+titles=${AGY_REX_TITLES:-${XDG_STATE_HOME:-$HOME/.local/state}/agy-rex/titles.tsv}
+
+sid=""
+if [ "${1:-}" = resume ]; then
+  is_uuid "${2:-}" || { echo "agy-rex: usage: agy-rex resume <conversation-uuid> [agy flags]" >&2; exit 64; }
+  sid=$(printf '%s' "$2" | tr 'A-F' 'a-f'); shift 2
+fi
+
+# One pass over the arguments: find what makes this a non-session call, an id
+# given the agy way (--conversation, -r, --resume), and the flags to keep.
+# Go's flag parser takes -flag and --flag alike and stops at the first word
+# that is not a flag, which for agy is a subcommand.
+b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
+keep="" plain=0 remote=0 want="" given=""   # keep: base64 words, each led by a comma
+for a in "$@"; do
+  if [ -n "$want" ]; then
+    case "$want" in
+      keep) keep="$keep,$(b64 "$a")" ;;
+      id)   given=$a ;;
+    esac
+    want=""; continue
+  fi
+  # Kept flags are reported as typed: Rex compares them with the launch, and
+  # the directory is kept too, so a relative --settings path still resolves.
+  case "$a" in --*) n=${a#-} ;; *) n=$a ;; esac
+  case "$n" in
+    -model|-effort|-mode|-agent|-settings|-add-dir) keep="$keep,$(b64 "$a")"; want=keep ;;
+    -model=*|-effort=*|-mode=*|-agent=*|-settings=*|-add-dir=*) keep="$keep,$(b64 "$a")" ;;
+    -sandbox|-no-server|-dangerously-skip-permissions) keep="$keep,$(b64 "$a")" ;;
+    -remote-agent)                    keep="$keep,$(b64 "$a")"; remote=1 ;;
+    -conversation|-r|-resume)         want=id ;;
+    -conversation=*|-r=*|-resume=*)   given=${n#*=} ;;
+    -i|-prompt-interactive|-project|-log-file|-hub-port) want=skip ;;
+    -p|-print|-prompt|-p=*|-print=*|-prompt=*|-h|-help|-version|-hub|-hub=*) plain=1 ;;
+    --)  break ;;
+    -*)  ;;
+    *)   plain=1; break ;;
+  esac
+done
+# agy 1.6 hangs on "Signing in..." when told to open a conversation it does not
+# have (cleaned up since, or from another machine), so check before it starts.
+saved() { [ "$remote" -eq 1 ] || [ ! -d "$data/conversations" ] || [ -f "$data/conversations/$1.db" ]; }
+if [ -n "$sid" ]; then
+  plain=0
+  if saved "$sid"; then set -- --conversation "$sid" "$@"
+  else echo "agy-rex: no saved conversation $sid; starting a new one" >&2; sid=""; fi
+elif is_uuid "$given"; then
+  sid=$(printf '%s' "$given" | tr 'A-F' 'a-f')
+  saved "$sid" || { echo "agy-rex: no saved conversation $sid" >&2; exit 1; }
+fi
+
+# Nothing to do for agy unless there is a terminal to report to (Rex) or a
+# title to record (agys and agyp work outside Rex too).
+token=${OSC7577_TOKEN:-}
+title=${AGY_REX_TITLE:-}
+if [ "$plain" -eq 1 ] || [ ! -t 0 ] || [ ! -t 1 ] || [ -z "$token$title" ]; then
+  exec agy "$@"
+fi
+
+wrapper=$$
+unset OSC7577_TOKEN   # the wrapper reports for agy; agy never sees the token
+unset AGY_REX_TITLE   # one pane, one title: an agy started inside agy is not it
+cwd=$(pwd -P)
+
+report() {   # report <uuid>: tell Rex how to bring this pane back
+  [ -n "$token" ] || return 0
+  body="pid=$wrapper:time=$(date +%s):argv=$(b64 agy-rex),$(b64 resume),$(b64 "$1")$keep:cwd=$(b64 "$cwd")"
+  # The record has a size limit; the session matters more than its flags.
+  [ "${#body}" -le 1900 ] || body="pid=$wrapper:time=$(date +%s):argv=$(b64 agy-rex),$(b64 resume),$(b64 "$1"):cwd=$(b64 "$cwd")"
+  # printf is a builtin here, so the token never shows in the process list.
+  mac=$(printf '%s:%s' "$body" "$token" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-64)
+  printf '\033]7577;%s:mac=%s\033\\' "$body" "$mac" > /dev/tty 2>/dev/null
+}
+record() {   # record <uuid>: remember which conversation the title names
+  [ -n "$title" ] || return 0
+  last=$(awk -F'\t' -v t="$title" -v d="$cwd" '$1 == t && $3 == d { id = $2 } END { print id }' "$titles" 2>/dev/null)
+  [ "$last" = "$1" ] && return 0
+  mkdir -p "$(dirname "$titles")" && printf '%s\t%s\t%s\n' "$title" "$1" "$cwd" >> "$titles"
+}
+# The conversations a running agy holds open, lowest file descriptor first.
+held() {
+  if [ -d "/proc/$1/fd" ]; then
+    ls "/proc/$1/fd" 2>/dev/null | sort -n | while read -r fd; do readlink "/proc/$1/fd/$fd"; done
+  else lsof -a -p "$1" -Fn 2>/dev/null; fi |
+    sed -n 's#.*/presence/\([0-9a-f-]\{36\}\)\.lock.*#\1#p'
+}
+# Normally one is held (subagents run under the parent's). Of several, the
+# pane's is the one agy recorded as last opened in a directory, else the first.
+pick() {
+  for c in $1; do
+    grep -q "$c" "$data/cache/last_conversations.json" 2>/dev/null && { echo "$c"; return; }
+  done
+  printf '%s\n' "$1" | head -1
+}
+
+if [ -n "$sid" ]; then report "$sid"; record "$sid"; fi
+
+# Follow the pane's conversation for as long as agy runs. One that is still
+# held stays the pane's own, whatever else is opened beside it.
+(
+  cur=$sid
+  while sleep 2; do
+    kill -0 "$wrapper" 2>/dev/null || exit 0
+    child=$(pgrep -P "$wrapper" -x agy | head -1)
+    [ -n "$child" ] || continue
+    now=$(held "$child")
+    [ -n "$now" ] || continue
+    if [ -n "$cur" ] && printf '%s\n' "$now" | grep -qx "$cur"; then continue; fi
+    cur=$(pick "$now")
+    report "$cur"; record "$cur"
+  done
+) &
+watcher=$!
+
+agy "$@"
+rc=$?
+kill "$watcher" 2>/dev/null
+# agy leaves its last status on the pane; without this an exited agy still
+# reads as an idle agent, and agent-msg would type into the shell.
+[ -z "$token" ] || printf '\033]7501;state=clear\033\\' > /dev/tty 2>/dev/null
+exit "$rc"
