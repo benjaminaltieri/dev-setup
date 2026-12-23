@@ -3,16 +3,20 @@
 #
 #   agent-msg [--wait] [--timeout SECS] [--tail N] BLOCK MESSAGE...
 #
-# Works for any agent that reports Program Status (OSC 7501), such as Claude
-# Code and Codex. For Claude-to-Claude, prefer SendMessage; this is for
-# everything else (Codex, or a Claude that isn't a peer).
+# Works for any agent that reports Program Status (OSC 7501): Claude Code,
+# Codex and the Antigravity CLI (agy) all do. For Claude-to-Claude, prefer
+# SendMessage; this is for everything else (Codex, agy, or a Claude that isn't
+# a peer).
 #
 #  1. Waits until the pane reports `idle` or `done`: never types while the
 #     agent is working or a dialog is open (`blocked`), so keystrokes can't
 #     land on a permission prompt or a menu.
 #  2. Types the message as one line (newlines become spaces), pauses, presses
-#     Enter, and presses it again if the agent hasn't started working: Codex
-#     swallows an Enter that arrives right after fast typed input.
+#     Enter, and presses it again if the agent hasn't reacted: Codex swallows
+#     an Enter that arrives right after fast typed input. Reacted means any
+#     new status report, not only `working`: a fast agent can be past working
+#     and into a permission dialog (or done) between two looks, and a second
+#     Enter would then answer that dialog.
 #  3. With --wait, waits for the turn to finish and prints the last lines of
 #     the pane (default 40) so the caller can read the reply.
 #
@@ -36,10 +40,12 @@ msg=$(printf '%s' "$*" | tr '\n' ' ')
 rex=$(command -v rex 2>/dev/null || true)
 [ -n "$rex" ] || rex="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 
-state() {
+field() {   # field NAME: NAME's value in the pane's first status record
   "$rex" block call -b "$block" program_status 2>/dev/null \
-    | grep -o '"state":"[a-z]*"' | head -1 | cut -d'"' -f4
+    | grep -o "\"$1\":\"[^\"]*\"" | head -1 | cut -d'"' -f4
 }
+state() { field state; }
+stamp() { field updated_at; }   # changes with every report the agent makes
 
 # 1. Gate on idle or done.
 waited=0
@@ -50,16 +56,18 @@ while :; do
   sleep 2; waited=$((waited + 2))
 done
 
-# 2. Type, pause, submit; retry Enter until it starts working.
+# 2. Type, pause, submit; retry Enter until the agent reacts.
 "$rex" send -b "$block" "$msg"
 sleep 1
+before=$(stamp)
 started=0
 for attempt in 1 2 3; do
   "$rex" send-key -b "$block" enter
   i=0
   while [ $i -lt 5 ]; do
     sleep 1; i=$((i + 1))
-    [ "$(state)" = working ] && { started=1; break; }
+    case "$(state)" in working|blocked|error) started=1; break ;; esac
+    [ "$(stamp)" != "$before" ] && { started=1; break; }
   done
   [ "$started" -eq 1 ] && break
 done
