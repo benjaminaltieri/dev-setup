@@ -1,0 +1,55 @@
+#!/bin/sh
+# agy-reply: print what an Antigravity (agy) session last said, as plain text.
+#
+#   agy-reply [--all] [--id] BLOCK|UUID
+#
+# BLOCK is a Rex pane running agy through agy-rex; UUID is a conversation id
+# (from `agy -p ... --output-format json`, or `agy conversations list`).
+# Prints the agent's messages since the last user message: the whole reply,
+# unwrapped, where `rex capture` gives a screenful of the terminal UI. agy
+# writes every conversation's transcript to disk, and this reads it from there.
+#
+#   --all   the whole conversation, each message under a "## user" or
+#           "## agent" heading
+#   --id    only the conversation id of the pane
+#
+# Exit: 0 printed; 1 no conversation for that pane, or no transcript yet.
+set -eu
+all=0 only_id=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --all) all=1; shift ;;
+    --id) only_id=1; shift ;;
+    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) break ;;
+  esac
+done
+[ $# -eq 1 ] || { echo "usage: agy-reply [--all] [--id] BLOCK|UUID" >&2; exit 64; }
+data=${AGY_REX_DATA:-$HOME/.gemini/antigravity-cli}
+command -v jq >/dev/null 2>&1 || PATH="$PATH:/opt/homebrew/bin"
+
+id=$1
+if ! printf '%s' "$id" | grep -Eqi '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'; then
+  rex=$(command -v rex 2>/dev/null || true)
+  [ -n "$rex" ] || rex="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+  # The pane's resume record, kept current by agy-rex, names its conversation.
+  id=$("$rex" block call -b "$1" program_resume_records 2>/dev/null |
+    jq -r '[.records[]? | select(.program == "agy-rex") | .command[2]] | first // empty')
+  [ -n "$id" ] || { echo "agy-reply: no agy conversation in $1 yet (started with agy-rex? first prompt sent?)" >&2; exit 1; }
+fi
+[ "$only_id" -eq 0 ] || { printf '%s\n' "$id"; exit 0; }
+
+log="$data/brain/$id/.system_generated/logs/transcript_full.jsonl"
+[ -f "$log" ] || { echo "agy-reply: no transcript for $id" >&2; exit 1; }
+# A user message is wrapped in <USER_REQUEST> with metadata after it.
+if [ "$all" -eq 1 ]; then
+  jq -rs '.[] | select(.type == "USER_INPUT" or .type == "PLANNER_RESPONSE")
+    | select((.content // "") != "")
+    | if .type == "USER_INPUT"
+      then "## user\n" + (.content | sub("(?s)^<USER_REQUEST>\\n?"; "") | sub("(?s)\\n?</USER_REQUEST>.*$"; "")) + "\n"
+      else "## agent\n" + .content + "\n" end' "$log"
+else
+  jq -rs '(map(.type == "USER_INPUT") | rindex(true)) as $u
+    | .[(($u // -1) + 1):][] | select(.type == "PLANNER_RESPONSE") | .content // empty
+    | select(. != "")' "$log"
+fi

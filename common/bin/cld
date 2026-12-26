@@ -14,10 +14,15 @@
 #                       a new session opens by @-tagging that file
 #   cldn / cldo / cldf  cldp on sonnet / opus / fable
 #
+#   agys <name>         the same as clds, for the Antigravity CLI (agy)
+#   agyp <file>         the same as cldp: a new session opens by being told to
+#                       read that file
+#
 # None pass a permission flag: permissions.defaultMode in ~/.claude/settings.json
 # decides. Nothing here keeps state. Claude Code stores the name (the session
 # "title") and resolves it per project (keyed on the working directory), so the
-# only decision made here is resume-vs-create.
+# only decision made here is resume-vs-create. For agy the title is kept
+# outside it, by agy-rex: see "Antigravity" below.
 #
 # Written for bash 3.2 (macOS /bin/bash) as well as current bash: no
 # associative arrays, no ${var,,}, no mapfile.
@@ -82,6 +87,46 @@ new_uuid() {
   else cat /proc/sys/kernel/random/uuid; fi
 }
 
+# --- Antigravity (agy): agys and agyp ----------------------------------------
+# agy cannot resume by title, and a conversation cannot be given an id or a
+# name from the command line (the id exists only after the first prompt). So
+# the title is kept outside agy. agys and agyp hand it to agy-rex (dev-setup
+# common/rex/bin) in AGY_REX_TITLE. agy-rex follows the pane's conversation
+# anyway, to tell Rex how to resume it, and appends
+# "title<TAB>conversation id<TAB>directory" to a titles file. Looking a title
+# up is reading that file's last match for this directory, so titles resolve
+# per directory, as they do for Claude. A conversation agy no longer has
+# (cleaned up since) counts as unknown.
+agy_conversation() {
+  local reg="${AGY_REX_TITLES:-${XDG_STATE_HOME:-$HOME/.local/state}/agy-rex/titles.tsv}"
+  local data="${AGY_REX_DATA:-$HOME/.gemini/antigravity-cli}" id
+  [[ -f "$reg" ]] || return 1
+  id="$(awk -F'\t' -v t="$1" -v d="$(pwd -P)" '$1 == t && $3 == d { id = $2 } END { print id }' "$reg")"
+  [[ -n "$id" && -f "$data/conversations/$id.db" ]] || return 1
+  printf '%s\n' "$id"
+}
+
+# launch_agy <title> <kickoff|""> <force_new 0|1> [agy args...]
+launch_agy() {
+  local title="$1" kickoff="$2" force_new="$3" id=""
+  shift 3
+  command -v agy-rex >/dev/null 2>&1 || { say "$me: agy-rex not found (dev-setup common/rex/install.sh links it)"; exit 2; }
+  [[ "$force_new" == 1 ]] || id="$(agy_conversation "$title")" || id=""
+  rex_label "$title"
+  export AGY_REX_TITLE="$title"
+  if [[ -n "$id" ]]; then
+    # Resume: the prompt is deliberately NOT resent, as for Claude.
+    say "$me: resuming '$title'"
+    exec agy-rex resume "$id" "$@"
+  fi
+  if [[ -n "$kickoff" ]]; then
+    say "$me: starting '$title' with: $kickoff"
+    exec agy-rex "$@" -i "$kickoff"
+  fi
+  say "$me: starting '$title'"
+  exec agy-rex "$@"
+}
+
 # launch <title> <model|""> <kickoff|""> <force_new 0|1> [claude args...]
 launch() {
   local title="$1" model="$2" kickoff="$3" force_new="$4"
@@ -115,19 +160,20 @@ clds() {
       -n|--new) force_new=1; shift ;;
       -h|--help)
         cat <<EOF
-usage: clds <name> [claude args...]
+usage: $me <name> [$agent args...]
          resume the session titled <name>, or start it if there is none
-       clds -n <name>      always start a new session
+       $me -n <name>      always start a new session
 
-see also: cldp (title from a prompt file), cld, cldcon, cldres, cldfork
+see also: cldp, agyp (title from a prompt file), cld, cldcon, cldres, cldfork
 EOF
         exit 0 ;;
       --) shift; break ;;
       *)  break ;;
     esac
   done
-  if [[ $# -eq 0 || -z "$1" ]]; then say "clds: usage: clds <name>"; exit 2; fi
+  if [[ $# -eq 0 || -z "$1" ]]; then say "$me: usage: $me <name>"; exit 2; fi
   local name="$1"; shift
+  [[ "$agent" == agy ]] && launch_agy "$name" "" "$force_new" "$@"
   launch "$name" "" "" "$force_new" "$@"
 }
 
@@ -146,9 +192,10 @@ prompt_session() {
         title_override="$2"; shift 2 ;;
       -h|--help)
         cat <<EOF
-usage: $me <prompt-file> [claude args...]
+usage: $me <prompt-file> [$agent args...]
          title  = file name, minus directory, extension and a leading ordinal
-         kickoff= a new session opens with '@<the path you gave>'
+         kickoff= a new session opens with '@<the path you gave>' (cld*), or
+                  by being told to read that file (agyp)
        $me -P <prefix> <prompt-file>
          prefix the title with a workstream name, so
          01-fix-login-redirect.md -P website -> website-fix-login-redirect
@@ -158,6 +205,7 @@ usage: $me <prompt-file> [claude args...]
 
   cldp  default model     cldo  opus
   cldn  sonnet            cldf  fable
+  agyp  agy; pick the model with --model <slug> (agy models lists them)
 EOF
         exit 0 ;;
       --) shift; break ;;
@@ -165,7 +213,7 @@ EOF
     esac
   done
 
-  if [[ $# -eq 0 || -z "$1" ]]; then say "$me: usage: $me <prompt-file> [claude args...]"; exit 2; fi
+  if [[ $# -eq 0 || -z "$1" ]]; then say "$me: usage: $me <prompt-file> [$agent args...]"; exit 2; fi
   local pfile="$1"; shift
   [[ -f "$pfile" ]] || { say "$me: not a file: $pfile"; exit 2; }
   case "$prefix" in
@@ -179,6 +227,10 @@ EOF
   fi
   title="$(apply_prefix "$prefix" "$title")"
 
+  # agy is told in words: the sentence survives any path, and reads the same
+  # in its transcript as it would typed by hand.
+  [[ "$agent" == agy ]] && launch_agy "$title" "Read $pfile and follow the instructions in it." "$force_new" "$@"
+
   # @-mentions are whitespace delimited, so a path with spaces would be cut short.
   case "$pfile" in
     *[[:space:]]*) say "$me: warning: path contains whitespace; the @mention may not resolve" ;;
@@ -187,6 +239,7 @@ EOF
   launch "$title" "$model" "@$pfile" "$force_new" "$@"
 }
 
+agent=claude
 case "$me" in
   cld)     exec claude "$@" ;;
   cldcon)  exec claude --continue "$@" ;;
@@ -197,5 +250,7 @@ case "$me" in
   cldn)    prompt_session sonnet "$@" ;;
   cldo)    prompt_session opus   "$@" ;;
   cldf)    prompt_session fable  "$@" ;;
-  *) say "cld: unknown name '$me' (link this script as cld, cldcon, cldres, cldfork, clds, cldp, cldn, cldo or cldf)"; exit 2 ;;
+  agys)    agent=agy; clds "$@" ;;
+  agyp)    agent=agy; prompt_session "" "$@" ;;
+  *) say "cld: unknown name '$me' (link this script as cld, cldcon, cldres, cldfork, clds, cldp, cldn, cldo, cldf, agys or agyp)"; exit 2 ;;
 esac

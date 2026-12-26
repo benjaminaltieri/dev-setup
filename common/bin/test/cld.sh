@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Logic tests for common/bin/cld. Stubs `claude`, so no API calls.
+# Logic tests for common/bin/cld. Stubs `claude` and `agy-rex`, so no API calls.
 #
 #   common/bin/test/cld.sh
 #
@@ -16,7 +16,7 @@ bad() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; FAIL=$((FAIL+1)); }
 hd()  { printf '\n\033[1m== %s\033[0m\n' "$1"; }
 
 mkdir -p "$B/stub" "$B/bin" "$B/docs"
-for n in cld cldcon cldres cldfork clds cldp cldn cldo cldf; do ln -s "$HERE/cld" "$B/bin/$n"; done
+for n in cld cldcon cldres cldfork clds cldp cldn cldo cldf agys agyp; do ln -s "$HERE/cld" "$B/bin/$n"; done
 
 # The stub answers the probe (any call carrying -p) from $PROBE_REPLY, and
 # records the argv of the real launch to $STUB_OUT.
@@ -114,6 +114,53 @@ r="$(run "$MSG_UNKNOWN" cldp docs)"
 [[ "$r" == "<not launched>" ]] && ok "directory refused" || bad "directory: $r"
 r="$(run "$MSG_UNKNOWN" cldp -t)"
 [[ "$r" == "<not launched>" ]] && ok "-t without a value refused" || bad "-t: $r"
+
+hd "agys / agyp (Antigravity)"
+# agy-rex is stubbed too. The title lives in a titles file that agy-rex writes
+# ("title<TAB>conversation id<TAB>directory"), so these tests write it by hand.
+cat > "$B/stub/agy-rex" <<'EOF'
+#!/bin/sh
+printf '%s\n' "title=$AGY_REX_TITLE :: $*" > "$STUB_OUT"
+EOF
+chmod +x "$B/stub/agy-rex"
+mkdir -p "$B/agy/conversations"
+HEREDIR="$(cd "$B" && pwd -P)"
+ID1=11111111-1111-4111-8111-111111111111
+ID2=22222222-2222-4222-8222-222222222222
+KICK='-i Read docs/01-framework.md and follow the instructions in it.'
+runa() {  # runa <command> [args...]: like run, with agy's data and titles under $B
+  rm -f "$B/argv"
+  ( cd "$B" && unset REX_BLOCK &&
+    AGY_REX_TITLES="$B/titles.tsv" AGY_REX_DATA="$B/agy" STUB_OUT="$B/argv" \
+    PATH="$B/bin:$B/stub:$PATH" "$@" >"$B/stderr" 2>&1 )
+  if [[ -f "$B/argv" ]]; then cat "$B/argv"; else echo "<not launched>"; fi
+}
+r="$(runa agys my-name)"
+[[ "$r" == "title=my-name :: " ]] && ok "agys: unknown title -> start, title handed to agy-rex" || bad "agys create: $r"
+r="$(runa agyp docs/01-framework.md --model m1)"
+[[ "$r" == "title=framework :: --model m1 $KICK" ]] && ok "agyp: starts by telling agy to read the file, flags first" || bad "agyp create: $r"
+r="$(runa agyp -P my-project docs/01-framework.md)"
+[[ "$r" == "title=my-project-framework :: $KICK" ]] && ok "agyp: -P prefixes" || bad "agyp prefix: $r"
+
+printf 'framework\t%s\t%s\n' "$ID1" "$HEREDIR" > "$B/titles.tsv"
+r="$(runa agyp docs/01-framework.md --model m1)"
+[[ "$r" == "title=framework :: --model m1 $KICK" ]] && ok "a title whose conversation agy no longer has -> start" || bad "stale id: $r"
+: > "$B/agy/conversations/$ID1.db"
+r="$(runa agyp docs/01-framework.md --model m1)"
+[[ "$r" == "title=framework :: resume $ID1 --model m1" ]] && ok "known title -> resume, prompt not resent" || bad "agyp resume: $r"
+r="$(runa agys framework)"
+[[ "$r" == "title=framework :: resume $ID1" ]] && ok "agys resumes the same title" || bad "agys resume: $r"
+r="$(runa agyp -n docs/01-framework.md)"
+[[ "$r" == "title=framework :: $KICK" ]] && ok "-n starts a new one" || bad "agyp -n: $r"
+: > "$B/agy/conversations/$ID2.db"
+printf 'framework\t%s\t%s\n' "$ID2" "$HEREDIR" >> "$B/titles.tsv"
+r="$(runa agys framework)"
+[[ "$r" == "title=framework :: resume $ID2" ]] && ok "the newest conversation of a title wins" || bad "newest: $r"
+printf 'elsewhere\t%s\t%s\n' "$ID1" "/some/other/dir" >> "$B/titles.tsv"
+r="$(runa agys elsewhere)"
+[[ "$r" == "title=elsewhere :: " ]] && ok "titles resolve per directory" || bad "per-directory: $r"
+r="$(runa agyp docs/nope.md)"
+[[ "$r" == "<not launched>" ]] && ok "agyp: missing file refused" || bad "agyp missing file: $r"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]]

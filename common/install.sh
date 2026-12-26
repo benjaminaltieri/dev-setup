@@ -7,9 +7,10 @@
 # Reads DEV_SETUP_OS (macos|linux; detected if unset) and DEV_SETUP_ROLES
 # (space-separated, e.g. "headless") to pick the OS and role pieces it merges in.
 #
-#   agent CLIs      claude and codex (native installers) when missing
+#   agent CLIs      claude, codex and agy (native installers) when missing
 #   git             ~/.gitconfig (common) + ~/.gitconfig.os (os/<os>/gitconfig) + ~/.gitignore_global
-#   cld launchers   common/bin/cld linked into ~/.local/bin as cld, cldp, clds, ...
+#   cld launchers   common/bin/cld linked into ~/.local/bin as cld, cldp, clds, ... and agys, agyp
+#                   common/bin/agy-acp linked beside them
 #   CLAUDE.md       ~/.claude/CLAUDE.md joined from CLAUDE.d fragments: common, then OS, then roles
 #   settings.json   common/claude/settings.json + os/<os>/claude/settings.json merged INTO the live
 #                   file: repo keys win, keys only in the live file stay, lists are unioned
@@ -76,6 +77,12 @@ else curl -fsSL https://claude.ai/install.sh | bash; fi
 if have codex || [[ -x "$BIN/codex" ]]; then note ok codex
 elif (( DRY )); then note would "install Codex CLI (standalone installer)"
 else curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=true sh; fi
+# Antigravity CLI: the installer asks nothing, puts agy in ~/.local/bin and runs `agy install`,
+# which appends that directory to PATH in ~/.bashrc and ~/.profile (harmless beside the managed
+# block). agy updates itself. Signing in is by hand: run `agy` once.
+if have agy || [[ -x "$BIN/agy" ]]; then note ok agy
+elif (( DRY )); then note would "install Antigravity CLI (agy installer)"
+else curl -fsSL https://antigravity.google/cli/install.sh | bash; note todo "run 'agy' once to sign in"; fi
 export PATH="$BIN:$PATH"
 
 # --- git ------------------------------------------------------------------------
@@ -92,7 +99,8 @@ fi
 
 # --- cld launchers --------------------------------------------------------------
 echo "cld launchers:"
-for n in cld cldcon cldres cldfork clds cldp cldn cldo cldf; do link "$COMMON/bin/cld" "$BIN/$n"; done
+for n in cld cldcon cldres cldfork clds cldp cldn cldo cldf agys agyp; do link "$COMMON/bin/cld" "$BIN/$n"; done
+link "$COMMON/bin/agy-acp" "$BIN/agy-acp"   # one agy turn over ACP (a uv script)
 
 # --- ~/.claude/CLAUDE.md, joined from fragments ---------------------------------
 echo "Claude Code:"

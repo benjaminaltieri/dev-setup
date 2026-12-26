@@ -4,10 +4,11 @@
 #   common/rex/install.sh [--dry-run]
 #
 # Links (never copies), so edits in the repo take effect at once:
-#   common/rex/init.lua              -> ~/.config/rex/init.lua  (codex_rex resume rule; loads keys.lua if present)
+#   common/rex/init.lua              -> ~/.config/rex/init.lua  (codex_rex and agy_rex resume rules; loads keys.lua if present)
 #   os/macos/rex/keys.lua            -> ~/.config/rex/keys.lua  (macOS only: byobu-style keys and actions)
-#   common/rex/bin/*                 -> ~/.local/bin/           (codex-rex, codex-resume-report, agent-msg, agent-status)
-#   common/agents/skills/agent-spawn -> ~/.claude/skills/ and ~/.agents/skills/ (Claude Code and Codex)
+#   common/rex/bin/*                 -> ~/.local/bin/           (codex-rex, codex-resume-report, agy-rex, agy-reply,
+#                                                               agent-msg, agent-status)
+#   common/agents/skills/agent-spawn -> ~/.claude/skills/ and ~/.agents/skills/ (Claude Code; Codex and agy)
 # Registers codex-resume-report as a Codex SessionStart hook (after any hook
 # already there; Codex remembers approvals by position), runs `rex skill setup`
 # (Rex's own skill and hooks for each agent), and checks the config.
@@ -87,4 +88,4 @@ if [[ -x "$REX" ]]; then
 else
   echo "  skip    Rex not installed: install the app, then run this again"
 fi
-echo "  note    the 'codex' alias to codex-rex lives in common/shell/aliases.sh"
+echo "  note    the 'codex' and 'agy' aliases to codex-rex and agy-rex live in common/shell/aliases.sh"
