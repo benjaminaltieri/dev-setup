@@ -9,8 +9,10 @@
 #   common/rex/bin/*                 -> ~/.local/bin/           (codex-rex, codex-resume-report, agy-rex, agy-reply,
 #                                                               agent-msg, agent-status)
 #   common/agents/skills/agent-spawn -> ~/.claude/skills/ and ~/.agents/skills/ (Claude Code; Codex and agy)
-# Registers codex-resume-report as a Codex SessionStart hook (after any hook
-# already there; Codex remembers approvals by position), runs `rex skill setup`
+# Registers codex-resume-report as a Codex SessionStart hook by its ~/.local/bin link,
+# so the hook survives repo restructures. Codex remembers approvals by position, so an
+# older entry for the script (a repo path) is rewritten in place, never appended beside;
+# a new entry goes after any hook already there, runs `rex skill setup`
 # (Rex's own skill and hooks for each agent), and checks the config.
 #
 # Rex itself (the Mac app and its server) is installed by hand:
@@ -48,13 +50,35 @@ done
 
 # Codex SessionStart hook that lets codex-rex learn a new session's thread id.
 hooks="$HOME/.codex/hooks.json"
-hook_cmd="$DIR/bin/codex-resume-report"   # same path the existing approval uses
+hook_cmd="$HOME/.local/bin/codex-resume-report"   # the stable link made above
+# An older entry for this script under another path (e.g. <repo>/rex/bin/..., before the
+# layered layout): rewrite it in place, keeping its position and so its slot.
+stale='[.hooks.SessionStart[]?.hooks[]?.command | select(endswith("/codex-resume-report") and . != $c)] | length > 0'
 if command -v codex >/dev/null 2>&1 || [[ -d "$HOME/.codex" ]]; then
   if ! command -v jq >/dev/null 2>&1; then
     echo "  skip    Codex hook: jq not found"
   elif [[ -f "$hooks" ]] && jq -e --arg c "$hook_cmd" \
       '[.hooks.SessionStart[]?.hooks[]?.command] | index($c)' "$hooks" >/dev/null; then
     echo "  ok      Codex hook in $hooks"
+    if jq -e --arg c "$hook_cmd" "$stale" "$hooks" >/dev/null; then
+      if (( DRY )); then echo "  would: remove a duplicate older codex-resume-report entry from $hooks"
+      else
+        cp "$hooks" "$hooks.bak-$(date +%Y%m%d%H%M%S)"; tmp=$(mktemp)
+        jq --arg c "$hook_cmd" '.hooks.SessionStart |= map(select(any(.hooks[]?; .command | endswith("/codex-resume-report") and . != $c) | not))' \
+          "$hooks" > "$tmp" && mv "$tmp" "$hooks"
+        echo "  removed duplicate older codex-resume-report entry from $hooks"
+      fi
+    fi
+  elif [[ -f "$hooks" ]] && jq -e --arg c "$hook_cmd" "$stale" "$hooks" >/dev/null; then
+    if (( DRY )); then
+      echo "  would: repoint the existing codex-resume-report hook in $hooks to $hook_cmd (same position)"
+    else
+      cp "$hooks" "$hooks.bak-$(date +%Y%m%d%H%M%S)"; tmp=$(mktemp)
+      jq --arg c "$hook_cmd" '(.hooks.SessionStart[]?.hooks[]? | select(.command | endswith("/codex-resume-report"))).command = $c' \
+        "$hooks" > "$tmp" && mv "$tmp" "$hooks"
+      echo "  updated Codex hook in $hooks (repointed in place)"
+      echo "          -> approve it once in Codex (the 'Hooks need review' prompt, or /hooks)"
+    fi
   else
     if (( DRY )); then
       echo "  would: add $hook_cmd to SessionStart in $hooks"
