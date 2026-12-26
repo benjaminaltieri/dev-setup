@@ -1,0 +1,11 @@
+# Rust developer tools, installed prebuilt with cargo-binstall (never compiled by setup.sh).
+# Update: re-run `cargo binstall -y --disable-strategies compile <crate>`; compile instead: `cargo install --force <crate>`.
+cargo-audit
+cargo-deny
+cargo-nextest
+bacon
+cargo-outdated
+cargo-edit
+cargo-expand
+cargo-machete
+cargo-llvm-cov
