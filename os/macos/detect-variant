@@ -1,0 +1,14 @@
+#!/bin/sh
+# Print the macOS package-manager variant: homebrew or macports.
+# Used by os/macos/install.sh and by common/install.sh (via DEV_SETUP_VARIANT) to pick
+# os/macos/<variant>/. Override with DEV_SETUP_VARIANT or `setup.sh --variant`.
+#
+#   DEV_SETUP_VARIANT set     -> that value
+#   MacPorts installed        -> macports  (a machine already on MacPorts stays on it)
+#   Apple Silicon (arm64)     -> homebrew
+#   Intel (x86_64)            -> macports  (Homebrew moved Intel macOS to Tier 3 in 2026)
+if [ -n "${DEV_SETUP_VARIANT:-}" ]; then echo "$DEV_SETUP_VARIANT"
+elif [ -x /opt/local/bin/port ]; then echo macports
+elif [ "$(uname -m)" = arm64 ]; then echo homebrew
+else echo macports
+fi

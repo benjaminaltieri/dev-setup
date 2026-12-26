@@ -12,7 +12,7 @@
 #   cld launchers   common/bin/cld linked into ~/.local/bin as cld, cldp, clds, ... and agys, agyp
 #                   common/bin/agy-acp linked beside them
 #   CLAUDE.md       ~/.claude/CLAUDE.md joined from CLAUDE.d fragments: common, then OS, then roles
-#   settings.json   common/claude/settings.json + os/<os>/claude/settings.json merged INTO the live
+#   settings.json   common/claude/settings.json + os/<os>/claude/settings.json (+ the OS variant's) merged INTO the live
 #                   file: repo keys win, keys only in the live file stay, lists are unioned
 #   commands        common and os/<os> claude/commands/*.md -> ~/.claude/commands/
 #   machine-context ~/.claude/skills/machine-context/SKILL.md, created once, then the machine's own
@@ -25,7 +25,11 @@ COMMON="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(dirname "$COMMON")"
 OS="${DEV_SETUP_OS:-$(case "$(uname -s)" in Darwin) echo macos ;; *) echo linux ;; esac)}"
 ROLES="${DEV_SETUP_ROLES:-}"
-export DEV_SETUP_OS="$OS" DEV_SETUP_ROLES="$ROLES"
+# A variant is a sub-layer of the OS (os/<os>/<variant>/), e.g. macos/homebrew or
+# macos/macports. The OS layer may ship a detect-variant script that picks one.
+VARIANT="${DEV_SETUP_VARIANT:-}"
+[[ -z "$VARIANT" && -x "$REPO/os/$OS/detect-variant" ]] && VARIANT="$("$REPO/os/$OS/detect-variant")"
+export DEV_SETUP_OS="$OS" DEV_SETUP_ROLES="$ROLES" DEV_SETUP_VARIANT="$VARIANT"
 DRY=0; [[ "${1:-}" == "--dry-run" ]] && DRY=1
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 CLAUDE_DIR="$HOME/.claude"
@@ -59,13 +63,14 @@ link() {
   ln -sfn "$src" "$dest"; note linked "$dest -> $src"
 }
 
-layers() {  # the layer directories in merge order: common, os, roles
+layers() {  # the layer directories in merge order: common, os, os variant, roles
   echo "$COMMON"
   echo "$REPO/os/$OS"
+  [[ -n "$VARIANT" && -d "$REPO/os/$OS/$VARIANT" ]] && echo "$REPO/os/$OS/$VARIANT"
   local r; for r in $ROLES; do echo "$REPO/roles/$r"; done
 }
 
-echo "Common layer (os=$OS roles=${ROLES:-none})$( (( DRY )) && echo ', dry run')"
+echo "Common layer (os=$OS${VARIANT:+/$VARIANT} roles=${ROLES:-none})$( (( DRY )) && echo ', dry run')"
 
 # --- agent CLIs ---------------------------------------------------------------
 echo "Agent CLIs:"
@@ -122,7 +127,11 @@ put "$TMP/CLAUDE.md" "$CLAUDE_DIR/CLAUDE.md"
 # --- settings.json: merge repo settings into the live file ----------------------
 if have jq; then
   live="$CLAUDE_DIR/settings.json"; [[ -f "$live" ]] || { mkdir -p "$TMP/e"; echo '{}' > "$TMP/e/s.json"; live="$TMP/e/s.json"; }
-  overlay="$REPO/os/$OS/claude/settings.json"; [[ -f "$overlay" ]] || overlay=/dev/null
+  echo '{}' > "$TMP/empty.json"   # stands in for a missing overlay, so positions stay fixed
+  overlay="$REPO/os/$OS/claude/settings.json"; [[ -f "$overlay" ]] || overlay="$TMP/empty.json"
+  # The OS variant's settings (os/<os>/<variant>/claude/settings.json) apply last, so a
+  # variant can switch off a plugin the shared layers enable ("name": false).
+  voverlay="$REPO/os/$OS/$VARIANT/claude/settings.json"; [[ -n "$VARIANT" && -f "$voverlay" ]] || voverlay="$TMP/empty.json"
   # m(a;b): objects merge key by key, lists are unioned (a's order first), anything else: b wins.
   jq -s '
     def m($a; $b):
@@ -130,7 +139,7 @@ if have jq; then
         reduce ($b|keys_unsorted[]) as $k ($a; .[$k] = (if ($a|has($k)) then m($a[$k]; $b[$k]) else $b[$k] end))
       elif ($a|type) == "array" and ($b|type) == "array" then $a + [$b[] as $x | select($a | index([$x]) | not) | $x]
       else $b end;
-    m(m(.[0]; .[1]); (.[2] // {}))' "$live" "$COMMON/claude/settings.json" "$overlay" > "$TMP/settings.json"
+    m(m(m(.[0]; .[1]); .[2]); .[3])' "$live" "$COMMON/claude/settings.json" "$overlay" "$voverlay" > "$TMP/settings.json"
   put "$TMP/settings.json" "$CLAUDE_DIR/settings.json"
 else
   note skip "settings.json merge: jq not found"
@@ -169,7 +178,7 @@ else
   sed -e "s|{{HOSTNAME}}|$(hostname -s)|g" -e "s|{{DATE}}|$(date +%F)|g" \
       -e "s|{{HARDWARE}}|${product:-unknown}; ${cpu}; ${ram}; ${disk}|" \
       -e "s|{{OS}}|${os}|" -e "s|{{REPO}}|${REPO/#$HOME/~}|" \
-      -e "s|{{OSLAYER}}|${OS}|" -e "s|{{ROLES}}|${ROLES:-none}|" \
+      -e "s|{{OSLAYER}}|${OS}${VARIANT:+ (${VARIANT})}|" -e "s|{{ROLES}}|${ROLES:-none}|" \
       -e "s|{{PYTHONS}}|${pys:-none yet}|" -e "s|{{SYSPY}}|${syspy:-n/a}|" \
       "$COMMON/claude/machine-context/SKILL.md.template" > "$MC"
   note created "$MC: review it and fill in the role"

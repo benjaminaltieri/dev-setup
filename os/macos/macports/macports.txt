@@ -1,0 +1,14 @@
+# Core packages for Intel Macs (MacPorts). One port per line, optional variants after the name.
+# setup.sh installs ports without variants binary-only (`port -b`) so nothing compiles by surprise.
+# Lines marked "build-ok" are allowed to compile (non-default variants have no prebuilt archive).
+tmux
+ripgrep
+fd
+fzf
+direnv
+terminal-notifier
+tree
+watch
+htop
+universal-ctags
+vim +huge +python313   # build-ok: ~7 min on a 2015 i5; deps are binary
