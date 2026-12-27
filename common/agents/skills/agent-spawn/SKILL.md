@@ -1,6 +1,6 @@
 ---
 name: agent-spawn
-description: Hand work to another coding agent (Claude Code, Codex or the Antigravity CLI `agy`) in its own Rex pane, then watch it and message it. Use when running inside Rex ($REX_BLOCK is set) and you have written a prompt file for a separate worker, reviewer or helper session; when a coordinator needs the live state of its workers (working, blocked on a question, done); when you need to send a message to a Codex or agy session or any non-Claude agent; or when you want a second opinion from agy without a pane (print mode, or ACP with `agy-acp`). Builds on the `rex` skill.
+description: Hand work to another coding agent (Claude Code, Codex or the Antigravity CLI `agy`) in its own Rex pane, then watch it and message it. Use when running inside Rex ($REX_BLOCK is set) and you have written a prompt file for a separate worker, reviewer or helper session; when a coordinator needs the live state of its workers (working, blocked on a question, done); when you need to send a message to a Codex or agy session or any non-Claude agent; when the work should run on another of Ben's machines (his Mac, the XPS) and come back as a git branch; or when you want a second opinion from agy without a pane (print mode, or ACP with `agy-acp`). Builds on the `rex` skill.
 ---
 
 # agent-spawn
@@ -71,6 +71,10 @@ rex send-key -b "$new" enter
 - **First run in a new directory, agy stops on a workspace-trust prompt**, and `blocked (auth)` means it needs `agy login`. Both are Ben's. A permission dialog (`blocked (permission)`) means the flag is missing: say so, do not answer it.
 - Subagents and `/swarm` workers that agy starts itself stay inside that one conversation and pane; the pane's state covers them.
 - **Do not add `--server`** to a spawned worker. agy's shared server then owns the conversation, and `agy-rex` cannot register the pane for Rex to resume.
+
+## Spawn on another machine
+
+Ben's machines can drive each other's Rex servers: `rex hosts` lists them and `-S <host>` picks one. **Read [references/other-machines.md](references/other-machines.md) first:** paths differ, nothing local carries over, and the work comes back as a branch the worker pushes.
 
 ## Run agy without a pane
 
@@ -151,6 +155,7 @@ Save every block ID a command returns and pass it with `-b` later. There is no l
 ```sh
 agent-status                 # every agent pane: session, tab, label, app, state, message, block
 agent-status -s <session>    # one session
+agent-status -S <host>       # the agents on another machine
 rex block call -b <block> program_status          # one pane, JSON
 rex events -s "$REX_BLOCK" --json                 # live stream for your session
 ```
@@ -171,7 +176,7 @@ Read what a worker produced with `rex capture -b <block> --trim | tail -n 80`. F
   agent-msg --wait --tail 40 <block> "message" # and print the reply when its turn ends
   ```
 
-  It waits until the pane reports `idle` or `done` (never types into a working agent or an open dialog), sends the text as one line, and re-presses Enter if the agent did not start (Codex swallows an Enter that follows fast typing). Exit codes: 2 still busy after `--timeout` (default 600 s), 3 never started, 4 no reply in time.
+  It waits until the pane reports `idle` or `done` (never types into a working agent or an open dialog), sends the text as one line, and re-presses Enter if the agent did not start (Codex swallows an Enter that follows fast typing). `-S <host>` reaches a pane on another machine. Exit codes: 1 that host is away, 2 still busy after `--timeout` (default 600 s), 3 never started, 4 no reply in time.
 - **Never `rex send` into a Codex or agy pane directly** for a conversation turn: use `agent-msg`, which has the idle gate and the Enter retry. A typed Enter that lands on an agy permission dialog approves it.
 - agy slash commands (`/rename <name>`, `/clear`) are not turns, so `agent-msg` may report that the agent never started although the command ran.
 - Do not send input to your own pane.
