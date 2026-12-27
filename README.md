@@ -37,7 +37,8 @@ Everything is idempotent. Edit files here, then re-run; installed copies are ove
 and `agy_rex` resume rules; it loads `keys.lua` beside it if present, which only the Mac has:
 `os/macos/rex/keys.lua`), installs `agent-status`, `agent-msg`, `codex-rex`,
 `codex-resume-report`, `agy-rex` and `agy-reply`, registers the Codex SessionStart hook, and links
-the `agent-spawn` skill for Claude Code, Codex and agy. `common/bin/cld` provides `cld`, `cldp`,
+the `agent-spawn` skill for Claude Code, Codex and agy. The tests for `agent-status` and `agent-msg`
+are `common/rex/test/agent-host.sh`. `common/bin/cld` provides `cld`, `cldp`,
 `clds` and friends for any shell, plus `agys` and `agyp` for the Antigravity CLI; its tests are
 `common/bin/test/cld.sh`.
 

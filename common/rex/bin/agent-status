@@ -36,8 +36,9 @@ rows=$(
   while IFS="$(printf '\t')" read -r sid slabel; do
     if [ -n "$only" ] && [ "$only" != "$sid" ] && [ "$only" != "$slabel" ]; then continue; fi
     view=$(r api call -s "$sid" session.view '{}')
-    r block ls -s "$sid" --json | jq -r '.blocks[] | [.block_id, (.label // ""), (.window_id // "")] | @tsv' |
-    while IFS="$(printf '\t')" read -r bid blabel wid; do
+    # The label goes last: `read` drops an empty field that is not at the end.
+    r block ls -s "$sid" --json | jq -r '.blocks[] | [.block_id, (.window_id // "-"), (.label // "")] | @tsv' |
+    while IFS="$(printf '\t')" read -r bid wid blabel; do
       st=$(r block call -s "$sid" -b "$bid" program_status 2>/dev/null || echo '{"records":[]}')
       tab=$(printf '%s' "$view" | jq -r --arg w "$wid" '.windows[]? | select(.window_id == $w) | .label // ""')
       printf '%s' "$st" | jq -c --arg s "$slabel" --arg t "$tab" --arg l "$blabel" --arg b "$bid" --argjson all "$all" '
@@ -55,8 +56,9 @@ if [ "$json" -eq 1 ]; then
   printf '%s\n' "$rows" | jq -s '.'
 else
   { printf 'SESSION\tTAB\tPANE\tAPP\tSTATE\tBLOCK\tMESSAGE\n'
-    printf '%s\n' "$rows" | jq -r 'select(. != null) | [.session, .tab, .pane, .app,
+    # "-" for an empty field: macOS `column` merges empty ones, shifting the row.
+    printf '%s\n' "$rows" | jq -r 'select(. != null) | [([.session, .tab, .pane, .app,
       (.state + (if .kind != "" then "(" + .kind + ")" else "" end)),
-      .block, (.msg | .[0:60])] | @tsv'
+      .block][] | if . == "" then "-" else . end), (.msg | .[0:60])] | @tsv'
   } | column -t -s "$(printf '\t')"
 fi
