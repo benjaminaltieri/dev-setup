@@ -130,7 +130,7 @@ agy models                                # agy
 spells out: pinned model and effort, `CC_SESSION_COLOR=on` for workers but not for reviewers,
 `codex-rex` for Codex and `agyp` for agy so they can be resumed, a pane label, `agent-status` to
 watch workers, `SendMessage` for Claude peers and `agent-msg` for Codex and agy. It also covers
-running agy with no pane (print mode, `agy-acp`).
+running agy with no pane (print mode, `agy-acp`), and workers on another machine.
 
 - **Prompt files whose names differ only by the ordinal prefix collide.** `01-plan.md` and
   `02-plan.md` both derive the title `plan`, and `cldp` resumes an existing title, so the second
@@ -141,5 +141,9 @@ running agy with no pane (print mode, `agy-acp`).
   skip-permissions flag was left off: report it, do not answer it.
 - **Never pass secrets as agent flags or `--env` values.** Rex keeps saved resume commands and pane
   environments in plain text.
-- **Report where the new pane landed** (session, tab, label) so Ben can switch to it. Don't move
+- **Another of Ben's machines** is a Rex host: `rex hosts` lists them, `rex -S <host>`,
+  `agent-status -S <host>` and `agent-msg -S <host>` act there. Results come back as a git branch
+  the worker pushes. Follow the skill's `references/other-machines.md`, and never fall back to
+  this machine without saying so.
+- **Report where the new pane landed** (machine if not this one, session, tab, label) so Ben can switch to it. Don't move
   his focus unless he asks.

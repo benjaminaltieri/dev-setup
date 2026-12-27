@@ -19,6 +19,8 @@ inventory lives in the `system-profile` skill; don't duplicate it here.
 
 ## Access
 - **sudo:** see `/etc/sudoers.d/` (dev-setup does not change sudo)
+- **Other machines:** (Rex hosts reachable from here (`rex hosts check`): label, where repos live
+  there, when it sleeps. The `agent-spawn` skill relies on this.)
 
 ## Toolchains
 - Python via uv only: {{PYTHONS}}. System Python {{SYSPY}} belongs to the OS.
