@@ -129,7 +129,8 @@ agy models                                # agy
 **Use the `agent-spawn` skill.** Spawning is plain `rex split` plus the conventions the skill
 spells out: pinned model and effort, `CC_SESSION_COLOR=on` for workers but not for reviewers,
 `codex-rex` for Codex and `agyp` for agy so they can be resumed, a pane label, `agent-status` to
-watch workers, `SendMessage` for Claude peers and `agent-msg` for Codex and agy. It also covers
+watch workers, `SendMessage` for Claude peers, and `agent-msg` for Codex, agy and any Claude session
+`ListAgents` does not show (Remote Control off, or another Claude account). It also covers
 running agy with no pane (print mode, `agy-acp`), and workers on another machine.
 
 - **Prompt files whose names differ only by the ordinal prefix collide.** `01-plan.md` and
