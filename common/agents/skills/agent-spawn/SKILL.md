@@ -168,7 +168,8 @@ Read what a worker produced with `rex capture -b <block> --trim | tail -n 80`. F
 
 ## Message workers
 
-- **Claude peers:** `SendMessage` (find them with `ListAgents`). It is the native path and needs no typing.
+- **Claude peers:** `SendMessage`, always the first choice, on this machine or another. Look for the session in `ListAgents`; if it is listed, use it. It needs no typing.
+- **A Claude session that is not listed:** `agent-msg`, with `-S <host>` for another machine. That is normal, not a fault to fix: the session may have Remote Control off or be signed in to a different Claude account.
 - **Codex, agy, or any other agent:** `agent-msg`:
 
   ```sh

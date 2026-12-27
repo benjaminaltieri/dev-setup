@@ -61,12 +61,16 @@ rex -S "$host" send-key -b "$block" enter
 
 ```sh
 agent-status -S mac -s "$sid"                       # state, and the question if blocked
-agent-msg -S mac --wait --tail 40 "$block" "..."    # follow up once it is idle or done
+agent-msg -S mac --wait --tail 40 "$block" "..."    # Codex, agy, or a Claude that ListAgents does not show
 rex -S mac capture -b "$block" --trim | tail -n 80  # what is on its screen
 ```
 
 - Each `agent-status -S` takes a few seconds, so poll every 30 seconds or more, or follow `rex -S mac events -s "$sid" --json`.
-- `SendMessage` reaches a Claude on another machine only while Remote Control is on in both sessions. `agent-msg -S` needs neither.
+- **Message a Claude worker natively first, through Rex second:**
+  1. Run `ListAgents`. If the worker is listed, use `SendMessage`. It is listed only when Remote Control is on in both sessions **and** both are signed in to the same Claude account.
+  2. If it is not listed, use `agent-msg -S <host>`. It works whatever the account, and needs no Remote Control.
+  - Pick one path per message. A `SendMessage` to another machine can wait there for Ben's approval with nothing reported back, so if no answer comes, look at the pane (`rex -S <host> capture`) before sending it again through Rex.
+  - Different accounts can be deliberate, since each has its own usage limits. Do not change a login or turn on Remote Control just to be able to message; `machine-context` says what is intended.
 - `agy-reply` reads a local transcript, so run it on that machine.
 - **If the host drops off** (a laptop asleep, or off the network), `-S` commands fail but the session is still there: check again later. Do not start a second worker.
 
